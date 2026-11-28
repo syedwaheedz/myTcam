@@ -280,6 +280,7 @@ function connect(opts) {
 
   function useRelay(relaySess) {
     log('using relay via agent ' + relaySess.peer.address + ':' + relaySess.peer.port + ' (device relay ' + (st.devRelay || '-') + ')');
+    relaySess.deviceLanIp = st.devLocal && st.devLocal.host;
     aux.closeOnCleanup = false;
     relaySess.allowAnyPeer = true;
     relaySess.start();
@@ -328,6 +329,7 @@ function connect(opts) {
         return sleep(300);
       }).then(function () {
         sess.start();
+        sess.deviceLanIp = st.devLocal && st.devLocal.host;
         return { session: sess, mode: 'direct', info: st.info };
       }, function (e) { sess.removeAllListeners(); sess.closed = true; clearInterval(sess.timer); dev.sock.removeListener('message', sess._onMsg); throw e; });
     }, function (e) { throw new Error('device did not answer hole punching: ' + e.message); });

@@ -13,7 +13,7 @@ var dahua = require('./dahua');
 var P2PTarget = require('./p2p/target');
 var p2pHandshake = require('./p2p/handshake');
 
-var VERSION = '1.3.0';
+var VERSION = '1.3.1';
 var MAX_BUFFERED = 4 * 1024 * 1024;
 
 var MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };

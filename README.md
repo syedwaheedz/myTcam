@@ -71,7 +71,7 @@ Apps outside the LG Content Store are installed with LG's free **Developer Mode*
 2. **On the monitor:** open **Apps** (LG Content Store), search **"Developer Mode"**, install it, open it, sign in, and turn **Dev Mode Status** on. The monitor restarts.
 3. Open Developer Mode again and turn **Key Server** on. Note the IP address it shows.
 4. **On your Mac/PC:** install **webOS Dev Manager** (<https://github.com/webosbrew/dev-manager-desktop/releases>). Add the device with the monitor's IP and the passphrase shown in the Developer Mode app.
-5. In Dev Manager: **Apps → Install** → choose `dist/com.mytcam.app_1.3.0_all.ipk`.
+5. In Dev Manager: **Apps → Install** → choose `dist/com.mytcam.app_1.3.1_all.ipk`.
 6. myTcam appears in the monitor's app list.
 
 > Developer Mode sessions expire after a while. Open the Developer Mode app every few weeks and press **Extend**, or the sideloaded apps are removed (reinstall the IPK if that happens).
@@ -80,7 +80,7 @@ Command-line alternative with LG's CLI (`npm i -g @webos-tools/cli`):
 
 ```bash
 ares-setup-device            # add the monitor (IP + passphrase from Developer Mode)
-ares-install -d <name> dist/com.mytcam.app_1.3.0_all.ipk
+ares-install -d <name> dist/com.mytcam.app_1.3.1_all.ipk
 ares-launch  -d <name> com.mytcam.app
 ```
 
