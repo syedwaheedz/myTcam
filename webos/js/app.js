@@ -5,7 +5,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = Nav.KEY;
-  var VERSION = '1.2.4';
+  var VERSION = '1.3.0';
 
   // ---------------- storage ----------------
   var store = {
@@ -385,7 +385,12 @@
       $('#grid-pager').textContent = pages > 1 ? 'Page ' + (p.page + 1) + ' / ' + pages : '';
       $$('[data-layout]').forEach(function (b) { b.classList.toggle('selected', +b.getAttribute('data-layout') === layout); });
       var slice = chans.slice(p.page * layout, p.page * layout + layout);
-      var live = settings.gridMode === 'live' && layout <= 4;
+      var liveStarted = 0;
+      var isP2P = dev.mode === 'p2p';
+      // Over P2P there are no snapshots, so the grid always shows live video.
+      // Decoders are limited, so cap how many live tiles play at once.
+      var maxLive = isP2P ? 4 : (settings.gridMode === 'live' ? 4 : 0);
+      var live = isP2P ? true : (settings.gridMode === 'live' && layout <= 4);
       var html = '';
       for (var i = 0; i < layout; i++) {
         var c = slice[i];
@@ -401,7 +406,12 @@
         var tileObj = {};
         gridState.tiles.push(tileObj);
         tile.addEventListener('click', function () { show('player', { id: dev.id, ch: ch }); });
+        if (live && liveStarted >= maxLive) {
+          var se0 = $('.state', tile); se0.style.display = ''; se0.textContent = 'Open to view (tap)';
+          return;
+        }
         if (live) {
+          liveStarted++;
           var stateEl = $('.state', tile);
           var pl = new StreamPlayer($('video', tile), { mode: 'live' });
           pl.on('status', function (s) { stateEl.style.display = ''; stateEl.textContent = s; });
@@ -498,7 +508,7 @@
       $('#player-info').textContent = isPb ? p.start + ' → ' + p.end.slice(11) : '';
       $('#btn-stream').textContent = p.sub ? 'Sub stream' : 'Main stream';
       $('#btn-stream').style.display = isPb ? 'none' : '';
-      $('#btn-ptz').style.display = isPb ? 'none' : '';
+      $('#btn-ptz').style.display = (isPb || dev.mode === 'p2p') ? 'none' : '';
       $('#btn-ch-playback').style.display = isPb ? 'none' : '';
       var msg = $('#player-msg');
       var snap = $('#player-snap');
@@ -513,8 +523,12 @@
         if (!isPb) $('#player-info').textContent = m.kind + ' · ' + m.width + '×' + m.height;
       });
       player.on('unsupported', function (m) {
-        // Fallback: refresh snapshots quickly
         msg.textContent = '';
+        if (dev.mode === 'p2p') {
+          $('#player-info').textContent = m.kind + ' is not supported by this monitor. Set the recorder\'s ' + (p.sub ? 'sub' : 'main') + ' stream to H.264.';
+          msg.textContent = 'This monitor cannot decode ' + m.kind + ' here.';
+          return;
+        }
         $('#player-info').textContent = m.kind + ' video is not supported by this monitor\'s browser engine — showing snapshots. Set the recorder\'s ' + (p.sub ? 'sub' : 'main') + ' stream to H.264 for live video.';
         if (!isPb) self.snapFallback();
         else msg.textContent = 'This recording is ' + m.kind + ', which this monitor cannot play here.';

@@ -36,6 +36,7 @@ P2PTarget.prototype.getDevice = function () {
   }).then(function (r) {
     self.session = r.session;
     self.via = r.cloud + '/' + r.mode;
+    self.cloudInfo = r.info || {};
     if (r.cloud && r.cloud !== 'auto') self.cfg.cloud = r.cloud; // remember what worked
     r.session.on('error', function () {});
     r.session.on('close', function () { self.state = 'down'; self.device = null; });
@@ -44,6 +45,9 @@ P2PTarget.prototype.getDevice = function () {
     self.device = new dahua.Device({ host: '127.0.0.1', httpPort: ports[0], rtspPort: ports[1], user: cfg.user, pass: cfg.pass });
     self.device.maxParallel = 1;              // one CGI call at a time over the tunnel
     self.device.httpTimeout = 20000;          // P2P relay can be slow
+    self.device.p2p = true;                   // over P2P the DVR speaks RTSP, not HTTP CGI
+    self.device.channelCount = cfg.channelCount || 16;
+    self.device.cloudInfo = self.cloudInfo;
     self.device.via = self.via;
     self.state = 'up';
     self.lastError = null;

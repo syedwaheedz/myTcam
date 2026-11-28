@@ -13,10 +13,24 @@ var dahua = require('./dahua');
 var P2PTarget = require('./p2p/target');
 var p2pHandshake = require('./p2p/handshake');
 
-var VERSION = '1.2.4';
+var VERSION = '1.3.0';
 var MAX_BUFFERED = 4 * 1024 * 1024;
 
 var MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };
+
+// Verify RTSP works (used for P2P, where HTTP CGI is not available) and report the codec.
+function rtspProbe(dev, channel) {
+  return new Promise(function (resolve, reject) {
+    var done = false;
+    var c = new RtspClient({ url: dev.liveUrl(channel, 1), user: dev.user, pass: dev.pass, timeout: 20000 });
+    function finish(err, meta) { if (done) return; done = true; try { c.close(); } catch (e) {} if (err) reject(err); else resolve(meta); }
+    c.on('ready', function (r) { finish(null, { kind: r.kind }); });
+    c.on('error', function (e) { finish(e); });
+    c.on('close', function () { finish(new Error('RTSP closed before describe')); });
+    setTimeout(function () { finish(new Error('RTSP did not respond over the tunnel')); }, 22000);
+    c.start();
+  });
+}
 
 function createServer(opts) {
   opts = opts || {};
@@ -140,6 +154,19 @@ function createServer(opts) {
         }).then(function (r) { send(res, 200, { ok: true, ports: r }); }, function (e) { fail(res, e); });
       }
       if (p === '/api/info') {
+        // Over P2P the DVR speaks RTSP, not HTTP CGI (gCMOB uses
+        // rtsp://.../cam/realmonitor?...&proto=Private3). Verify via RTSP.
+        if (dev.p2p) {
+          return rtspProbe(dev, 1).then(function (meta) {
+            var n = dev.channelCount || 16;
+            var chans = [];
+            for (var i = 1; i <= n; i++) chans.push({ id: i, name: 'CAM ' + i });
+            send(res, 200, { ok: true, info: {
+              deviceType: (dev.cloudInfo && dev.cloudInfo.deviceType) || 'CP Plus / Dahua (InstaOn)',
+              channels: chans, via: 'InstaOn ' + dev.via + ', RTSP ' + meta.kind, transport: 'rtsp'
+            } });
+          }, function (e) { fail(res, e); });
+        }
         return dev.info().then(function (i) {
           if (dev.via) i.via = 'InstaOn ' + dev.via;
           send(res, 200, { ok: true, info: i });
@@ -147,6 +174,7 @@ function createServer(opts) {
       }
 
       if (p === '/api/snapshot') {
+        if (dev.p2p) return send(res, 501, { ok: false, error: 'Snapshots are not available over InstaOn; the grid uses live video instead.' });
         return dev.snapshot(parseInt(q.ch || '1', 10)).then(function (r) {
           res.writeHead(200, { 'Content-Type': r.headers['content-type'] || 'image/jpeg', 'Content-Length': r.body.length, 'Cache-Control': 'no-store' });
           res.end(r.body);
@@ -154,11 +182,13 @@ function createServer(opts) {
       }
 
       if (p === '/api/ptz') {
+        if (dev.p2p) return send(res, 501, { ok: false, error: 'PTZ is not available over InstaOn.' });
         return dev.ptz(parseInt(q.ch || '1', 10), q.action, q.code, parseInt(q.speed || '4', 10))
           .then(function () { send(res, 200, { ok: true }); }, function (e) { fail(res, e); });
       }
 
       if (p === '/api/records') {
+        if (dev.p2p) return send(res, 501, { ok: false, error: 'Recording search is not available over InstaOn; use Play by hour.' });
         var st = dahua.parseLocal(q.start), en = dahua.parseLocal(q.end);
         if (!st || !en) return send(res, 400, { ok: false, error: 'start/end required as YYYY-MM-DD HH:MM:SS' });
         return dev.findRecordings(parseInt(q.ch || '1', 10), st, en)
