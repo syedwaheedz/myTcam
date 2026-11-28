@@ -14,7 +14,9 @@ var ptcp = require('./ptcp');
 // instaonserverctc.com by gCMOB; whether it accepts the easy4ip client key is what the
 // probe tool finds out.
 var CLOUDS = {
-  instaon: { server: 'instaonserverctc.com', port: 8800, username: 'cba1b29e32cb17aa46b8ff9e73c7f40b', userkey: '996103384cdf19179e19243e959bbf8b' },
+  // CP Plus InstaOn — AK/SK and server recovered from gCMOB's own config (test_encrypt.test).
+  instaon: { server: 'instaonserver.com', port: 8800, username: '89d61b61dc9a69fdcc03e4ff3a3be2f5', userkey: '993c7d7c95542c684c30ff9a9b831249' },
+  // Dahua easy4ip generic key (fallback for non-CP-Plus Dahua devices).
   easy4ip: { server: 'www.easy4ipcloud.com', port: 8800, username: 'cba1b29e32cb17aa46b8ff9e73c7f40b', userkey: '996103384cdf19179e19243e959bbf8b' },
   amcrest: { server: 'p2p.amcrestview.com', port: 8800, username: 'default\\1ee97e027b2140a19b08606dcede9b9e', userkey: 'da16f30fd0af413d97921ce0d24e165c' }
 };
@@ -350,7 +352,7 @@ module.exports = { connect: connect, connectAny: connectAny, CLOUDS: CLOUDS, par
 
 // ---------------------------------------------------------------------------
 // Diagnostics: which host:port answers the cloud protocol, and what does it say?
-var SCAN_HOSTS = ['instaonserverctc.com', 'www.instaonserverctc.com', 'p2p.instaonserverctc.com', 'www.instaon.com', 'instaon.com', 'p2p.instaon.com', 'www.easy4ipcloud.com'];
+var SCAN_HOSTS = ['instaonserver.com', 'www.instaonserver.com', 'p2p.instaonserver.com', 'orange.instaon.com', 'www.instaon.com', 'www.easy4ipcloud.com', 'p2p-tu.easy4ipcloud.com'];
 var SCAN_PORTS = [8800, 8801, 8802, 8806, 8808, 8888, 8000, 8080, 80, 443, 9800, 9000, 1800, 18800, 12000, 15000];
 
 function scan(opts) {

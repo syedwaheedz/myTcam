@@ -5,7 +5,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = Nav.KEY;
-  var VERSION = '1.1.1';
+  var VERSION = '1.2.0';
 
   // ---------------- storage ----------------
   var store = {

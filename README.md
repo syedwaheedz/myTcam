@@ -43,7 +43,7 @@ gCMOB is a rebranded Dahua DMSS app. Its "add by serial number / QR code" remote
 
 myTcam 1.1 includes an **independent implementation** of that protocol, based on the community reverse engineering in [khoanguyen-3fc/dh-p2p](https://github.com/khoanguyen-3fc/dh-p2p) (MIT). It finds the recorder by serial number and opens a UDP tunnel to it, directly (hole punching) or through the cloud's relay. It then carries the normal RTSP and HTTP traffic through that tunnel. It adds acknowledgements, retransmission, reordering and several connections at once on top of the proof of concept.
 
-**Status:** it works against a simulated cloud and recorder, including packet loss, device login, and relay-only networks. It has **not yet been confirmed against the real CP Plus cloud**. The client key it uses comes from Dahua's own desktop client and may not be accepted by CP Plus's server. The app tries the CP Plus InstaOn cloud first, then Dahua's easy4ip cloud.
+**Status:** the CP Plus cloud server (`instaonserver.com:8800`) and the InstaOn access key/secret were recovered from gCMOB's own encrypted config, so the app now uses the same credentials gCMOB does. It works end to end against a simulated cloud and recorder (including packet loss, device login and relay-only networks). The live handshake against the real `instaonserver.com` should be confirmed with `tools/p2p-probe.js` from a phone before relying on it.
 
 **Test it from an Android phone first (Termux)**, before installing on the monitor:
 
@@ -69,7 +69,7 @@ Apps outside the LG Content Store are installed with LG's free **Developer Mode*
 2. **On the monitor:** open **Apps** (LG Content Store), search **"Developer Mode"**, install it, open it, sign in, and turn **Dev Mode Status** on. The monitor restarts.
 3. Open Developer Mode again and turn **Key Server** on. Note the IP address it shows.
 4. **On your Mac/PC:** install **webOS Dev Manager** (<https://github.com/webosbrew/dev-manager-desktop/releases>). Add the device with the monitor's IP and the passphrase shown in the Developer Mode app.
-5. In Dev Manager: **Apps → Install** → choose `dist/com.mytcam.app_1.1.1_all.ipk`.
+5. In Dev Manager: **Apps → Install** → choose `dist/com.mytcam.app_1.2.0_all.ipk`.
 6. myTcam appears in the monitor's app list.
 
 > Developer Mode sessions expire after a while. Open the Developer Mode app every few weeks and press **Extend**, or the sideloaded apps are removed (reinstall the IPK if that happens).
@@ -78,7 +78,7 @@ Command-line alternative with LG's CLI (`npm i -g @webos-tools/cli`):
 
 ```bash
 ares-setup-device            # add the monitor (IP + passphrase from Developer Mode)
-ares-install -d <name> dist/com.mytcam.app_1.1.1_all.ipk
+ares-install -d <name> dist/com.mytcam.app_1.2.0_all.ipk
 ares-launch  -d <name> com.mytcam.app
 ```
 
