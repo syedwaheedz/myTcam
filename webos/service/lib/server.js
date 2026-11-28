@@ -1,0 +1,196 @@
+'use strict';
+// Local HTTP + WebSocket bridge between the webOS app and Dahua / CP Plus recorders.
+
+var http = require('http');
+var fs = require('fs');
+var path = require('path');
+var crypto = require('crypto');
+var urlMod = require('url');
+var WebSocket = require('./ws');
+var RtspClient = require('./rtsp').RtspClient;
+var Remuxer = require('./remuxer');
+var dahua = require('./dahua');
+
+var VERSION = '1.0.0';
+var MAX_BUFFERED = 4 * 1024 * 1024;
+
+var MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };
+
+function createServer(opts) {
+  opts = opts || {};
+  var sessions = {};
+  var streams = 0;
+  var log = opts.log || function () {};
+
+  function cfgKey(c) { return [c.host, c.httpPort, c.rtspPort, c.user, c.pass].join('\u0000'); }
+
+  function getSession(token) {
+    var s = token && sessions[token];
+    if (s) s.lastUsed = Date.now();
+    return s || null;
+  }
+
+  setInterval(function () {
+    var now = Date.now();
+    Object.keys(sessions).forEach(function (t) {
+      if (now - sessions[t].lastUsed > 12 * 3600 * 1000) delete sessions[t];
+    });
+  }, 600000).unref();
+
+  function send(res, status, obj) {
+    var body = Buffer.from(JSON.stringify(obj));
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+    res.end(body);
+  }
+
+  function fail(res, err) {
+    send(res, err && err.status === 401 ? 401 : 502, { ok: false, error: (err && err.message) || String(err) });
+  }
+
+  function readBody(req) {
+    return new Promise(function (resolve, reject) {
+      var chunks = [], size = 0;
+      req.on('data', function (c) { size += c.length; if (size > 65536) { reject(new Error('body too large')); req.destroy(); } else chunks.push(c); });
+      req.on('end', function () {
+        try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch (e) { reject(e); }
+      });
+      req.on('error', reject);
+    });
+  }
+
+  function serveStatic(req, res, pathname) {
+    if (!opts.staticDir) return false;
+    var rel = decodeURIComponent(pathname === '/' ? '/index.html' : pathname);
+    var file = path.normalize(path.join(opts.staticDir, rel));
+    if (file.indexOf(path.normalize(opts.staticDir)) !== 0) return false;
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return false;
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    fs.createReadStream(file).pipe(res);
+    return true;
+  }
+
+  var server = http.createServer(function (req, res) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    var u = urlMod.parse(req.url, true);
+    var q = u.query;
+    var p = u.pathname;
+
+    if (p === '/api/ping') return send(res, 200, { ok: true, version: VERSION, streams: streams });
+
+    if (p === '/api/session' && req.method === 'POST') {
+      return readBody(req).then(function (b) {
+        if (!b.host) throw new Error('host is required');
+        var cfg = { host: String(b.host).trim(), httpPort: b.httpPort || 80, rtspPort: b.rtspPort || 554, user: b.user || 'admin', pass: b.pass || '' };
+        var key = cfgKey(cfg);
+        var token = Object.keys(sessions).filter(function (t) { return sessions[t].key === key; })[0];
+        if (!token) {
+          token = crypto.randomBytes(16).toString('hex');
+          sessions[token] = { key: key, device: new dahua.Device(cfg), lastUsed: Date.now() };
+        }
+        send(res, 200, { ok: true, token: token });
+      }).catch(function (e) { send(res, 400, { ok: false, error: e.message }); });
+    }
+
+    if (p.indexOf('/api/') === 0) {
+      var s = getSession(q.token);
+      if (!s) return send(res, 403, { ok: false, error: 'unknown session' });
+      var dev = s.device;
+
+      if (p === '/api/info') return dev.info().then(function (i) { send(res, 200, { ok: true, info: i }); }, function (e) { fail(res, e); });
+
+      if (p === '/api/snapshot') {
+        return dev.snapshot(parseInt(q.ch || '1', 10)).then(function (r) {
+          res.writeHead(200, { 'Content-Type': r.headers['content-type'] || 'image/jpeg', 'Content-Length': r.body.length, 'Cache-Control': 'no-store' });
+          res.end(r.body);
+        }, function (e) { fail(res, e); });
+      }
+
+      if (p === '/api/ptz') {
+        return dev.ptz(parseInt(q.ch || '1', 10), q.action, q.code, parseInt(q.speed || '4', 10))
+          .then(function () { send(res, 200, { ok: true }); }, function (e) { fail(res, e); });
+      }
+
+      if (p === '/api/records') {
+        var st = dahua.parseLocal(q.start), en = dahua.parseLocal(q.end);
+        if (!st || !en) return send(res, 400, { ok: false, error: 'start/end required as YYYY-MM-DD HH:MM:SS' });
+        return dev.findRecordings(parseInt(q.ch || '1', 10), st, en)
+          .then(function (f) { send(res, 200, { ok: true, files: f }); }, function (e) { fail(res, e); });
+      }
+      return send(res, 404, { ok: false, error: 'not found' });
+    }
+
+    if (req.method === 'GET' && serveStatic(req, res, p)) return;
+    send(res, 404, { ok: false, error: 'not found' });
+  });
+
+  server.on('upgrade', function (req, sock) {
+    var u = urlMod.parse(req.url, true);
+    if (u.pathname !== '/api/stream') { sock.destroy(); return; }
+    var ws = WebSocket.upgrade(req, sock);
+    if (!ws) return;
+    var client = null;
+    var started = false;
+    streams++;
+    ws.on('close', function () { streams--; if (client) client.close(); });
+    ws.on('message', function (msg, binary) {
+      if (binary || started) return;
+      started = true;
+      var cmd;
+      try { cmd = JSON.parse(msg); } catch (e) { ws.sendText(JSON.stringify({ type: 'error', message: 'bad request' })); ws.close(); return; }
+      var s = getSession(cmd.token);
+      if (!s) { ws.sendText(JSON.stringify({ type: 'error', message: 'unknown session' })); ws.close(); return; }
+      var dev = s.device;
+      var ch = parseInt(cmd.ch || 1, 10);
+      var rtspUrl;
+      if (cmd.mode === 'playback') {
+        var st = dahua.parseLocal(cmd.start), en = dahua.parseLocal(cmd.end);
+        if (!st || !en) { ws.sendText(JSON.stringify({ type: 'error', message: 'playback needs start and end' })); ws.close(); return; }
+        rtspUrl = dev.playbackUrl(ch, st, en);
+      } else {
+        rtspUrl = dev.liveUrl(ch, cmd.sub ? 1 : 0);
+      }
+      log('stream', rtspUrl);
+      client = new RtspClient({ url: rtspUrl, user: dev.user, pass: dev.pass });
+      var waitKey = false;
+      client.on('ready', function (r) {
+        var mux = new Remuxer(r.kind, r.paramSets);
+        mux.on('init', function (i) {
+          ws.sendText(JSON.stringify({ type: 'init', codec: i.codec, width: i.width, height: i.height, kind: r.kind }));
+          ws.sendBinary(i.data);
+        });
+        mux.on('segment', function (seg, key) {
+          // Back-pressure: if the app can't keep up, skip to the next keyframe.
+          if (ws.bufferedAmount() > MAX_BUFFERED) { waitKey = true; return; }
+          if (waitKey && !key) return;
+          waitKey = false;
+          ws.sendBinary(seg);
+        });
+        client.on('au', function (au) {
+          try { mux.push(au); } catch (e) { log('remux error', e.message); }
+        });
+        ws.sendText(JSON.stringify({ type: 'connected', kind: r.kind }));
+      });
+      client.on('error', function (e) {
+        log('rtsp error', e.message);
+        ws.sendText(JSON.stringify({ type: 'error', message: e.message }));
+      });
+      client.on('close', function () {
+        ws.sendText(JSON.stringify({ type: 'end' }));
+        ws.close();
+      });
+      client.start();
+    });
+  });
+
+  return new Promise(function (resolve, reject) {
+    server.once('error', reject);
+    server.listen(opts.port || 0, opts.host || '127.0.0.1', function () {
+      resolve({ server: server, port: server.address().port });
+    });
+  });
+}
+
+module.exports = { createServer: createServer, VERSION: VERSION };

@@ -1,0 +1,10 @@
+{
+  "id": "com.mytcam.app.service",
+  "description": "myTcam bridge service",
+  "services": [
+    {
+      "name": "com.mytcam.app.service",
+      "description": "Connects to CP Plus / Dahua recorders over RTSP and HTTP"
+    }
+  ]
+}
