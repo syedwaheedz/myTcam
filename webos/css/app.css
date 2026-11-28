@@ -132,3 +132,7 @@ h3 { font-size: 1.077rem; margin: 1.231rem 0 0.538rem; color: var(--muted); font
   background: #222b36; border: 1px solid var(--line); padding: 0.692rem 1.308rem; border-radius: 1.538rem; transition: all .25s; z-index: 50;
 }
 .toast.show { opacity: 1; transform: translateX(-50%); }
+
+.seg { display: flex; gap: 0.6rem; }
+.seg .btn.selected { background: var(--accent); color: #fff; }
+[data-mode="ip"] [data-for="p2p"], [data-mode="p2p"] [data-for="ip"] { display: none !important; }

@@ -30,9 +30,14 @@
     </header>
     <div class="content form-wrap">
       <form id="device-form" class="form" autocomplete="off" onsubmit="return false">
-        <label>Name<input data-focus name="name" placeholder="Shop DVR"></label>
-        <label>IP address or hostname<input data-focus name="host" placeholder="192.168.1.108" required></label>
-        <div class="row">
+        <div class="seg">
+          <button type="button" class="btn ghost" data-focus data-conn="p2p">InstaOn (serial number)</button>
+          <button type="button" class="btn ghost" data-focus data-conn="ip">Local IP address</button>
+        </div>
+        <label>Name<input data-focus name="name" placeholder="ARComplex"></label>
+        <label data-for="p2p">Serial number (SN) – as shown in gCMOB device details<input data-focus name="serial" placeholder="2101011696002410" autocapitalize="characters"></label>
+        <label data-for="ip">IP address or hostname<input data-focus name="host" placeholder="192.168.1.108"></label>
+        <div class="row" data-for="ip">
           <label>HTTP port<input data-focus name="httpPort" type="number" value="80"></label>
           <label>RTSP port<input data-focus name="rtspPort" type="number" value="554"></label>
         </div>
@@ -49,11 +54,19 @@
         <div id="device-form-status" class="status"></div>
       </form>
       <aside class="help">
-        <h3>Where to find these</h3>
-        <p>On the recorder: <b>Main Menu → Network → TCP/IP</b> shows the IP address.
-          <b>Network → Port</b> shows the HTTP port (usually 80) and RTSP port (usually 554).</p>
-        <p>Use the same username and password you use in gCMOB or on the recorder screen.</p>
-        <p>The monitor and the recorder must be on the same network, or the recorder must be reachable through port forwarding / DDNS.</p>
+        <div data-for="p2p">
+          <h3>InstaOn (experimental)</h3>
+          <p>Works from anywhere, like gCMOB: the monitor finds the recorder through the CP Plus cloud using its <b>serial number</b>.</p>
+          <p>In gCMOB open the device → <b>SN</b>. Use the same username and password as in gCMOB.</p>
+          <p>This uses an unofficial, reverse-engineered connection. If it fails, use gCMOB on your phone and tell us what the message says.</p>
+        </div>
+        <div data-for="ip">
+          <h3>Where to find these</h3>
+          <p>On the recorder: <b>Main Menu → Network → TCP/IP</b> shows the IP address.
+            <b>Network → Port</b> shows the HTTP port (usually 80) and RTSP port (usually 554).</p>
+          <p>Use the same username and password you use in gCMOB or on the recorder screen.</p>
+          <p>The monitor and the recorder must be on the same network, or the recorder must be reachable through port forwarding / DDNS.</p>
+        </div>
       </aside>
     </div>
   </section>

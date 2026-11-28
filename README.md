@@ -11,7 +11,7 @@ gCMOB only exists for Android and iOS. myTcam is a webOS app built from scratch 
 | PTZ control | ✅ | ✅ remote arrow keys; Red/Green buttons zoom |
 | Playback of recordings | ✅ | ✅ search by day, or play by hour |
 | Remote control / Magic Remote | — | ✅ arrows + OK, or point and click |
-| P2P / cloud access (serial number + QR) | ✅ | ❌ see [Why no P2P](#why-no-p2p) |
+| InstaOn: connect by serial number from anywhere | ✅ | 🧪 experimental, see [InstaOn](#instaon-experimental) |
 | Alarm push notifications | ✅ | ❌ not yet |
 | Two-way audio | ✅ | ❌ |
 
@@ -37,12 +37,25 @@ gCMOB only exists for Android and iOS. myTcam is a webOS app built from scratch 
 
 The webOS browser engine cannot play RTSP, so the app ships a small background service. The service opens the recorder's RTSP stream, repackages the video **without re-encoding** (very low CPU use), and passes it to the app's `<video>` element. Snapshots, PTZ and recording search use the recorder's HTTP API (`/cgi-bin/snapshot.cgi`, `ptz.cgi`, `mediaFileFind.cgi`), which CP Plus and other Dahua OEM firmware support.
 
-### Why no P2P
+### InstaOn (experimental)
 
-gCMOB is a rebranded Dahua DMSS app. Its "add by serial number / QR code" remote access goes through Dahua's closed P2P cloud (Easy4ip/Lechange) using native Android/iOS libraries. Those libraries cannot run on webOS, and the protocol is not public. So myTcam connects to the recorder by **IP address**:
+gCMOB is a rebranded Dahua DMSS app. Its "add by serial number / QR code" remote access (InstaOn) uses Dahua's P2P protocol through CP Plus's cloud (`instaonserverctc.com`), via closed native libraries that can't run on webOS.
 
-* **Same network (normal case):** the monitor and the DVR are on the same router. Nothing extra to set up.
-* **From another location:** forward the recorder's HTTP port and RTSP port on the router (or use a VPN such as Tailscale/WireGuard on a small PC/router at the DVR site), then enter the public IP or DDNS name. A VPN is the safer choice. Don't expose the DVR to the internet without a strong password.
+myTcam 1.1 includes an **independent implementation** of that protocol, based on the community reverse engineering in [khoanguyen-3fc/dh-p2p](https://github.com/khoanguyen-3fc/dh-p2p) (MIT). It finds the recorder by serial number and opens a UDP tunnel to it, directly (hole punching) or through the cloud's relay. It then carries the normal RTSP and HTTP traffic through that tunnel. It adds acknowledgements, retransmission, reordering and several connections at once on top of the proof of concept.
+
+**Status:** it works against a simulated cloud and recorder, including packet loss, device login, and relay-only networks. It has **not yet been confirmed against the real CP Plus cloud**. The client key it uses comes from Dahua's own desktop client and may not be accepted by CP Plus's server. The app tries the CP Plus InstaOn cloud first, then Dahua's easy4ip cloud.
+
+**Test it from an Android phone first (Termux)**, before installing on the monitor:
+
+```bash
+pkg install nodejs git
+git clone -b webos-app https://github.com/syedwaheedz/myTcam && cd myTcam
+node tools/p2p-probe.js <SERIAL> --user admin --pass '<password>'
+```
+
+It prints each step: cloud lookup, tunnel, recorder info, a snapshot (saved to `p2p-snapshot.jpg`) and 8 seconds of live video. It also writes `p2p-probe.log`, which never contains the password; share it if a step fails. Options: `--cloud instaon|easy4ip`, `--relay` (skip hole punching), `-v` (show the whole exchange).
+
+**Local IP alternative:** if the monitor and recorder are on the same network, "Local IP address" mode is faster and doesn't depend on the cloud. Port forwarding or a VPN also work with that mode.
 
 ---
 
@@ -54,7 +67,7 @@ Apps outside the LG Content Store are installed with LG's free **Developer Mode*
 2. **On the monitor:** open **Apps** (LG Content Store), search **"Developer Mode"**, install it, open it, sign in, and turn **Dev Mode Status** on. The monitor restarts.
 3. Open Developer Mode again and turn **Key Server** on. Note the IP address it shows.
 4. **On your Mac/PC:** install **webOS Dev Manager** (<https://github.com/webosbrew/dev-manager-desktop/releases>). Add the device with the monitor's IP and the passphrase shown in the Developer Mode app.
-5. In Dev Manager: **Apps → Install** → choose `dist/com.mytcam.app_1.0.0_all.ipk`.
+5. In Dev Manager: **Apps → Install** → choose `dist/com.mytcam.app_1.1.0_all.ipk`.
 6. myTcam appears in the monitor's app list.
 
 > Developer Mode sessions expire after a while. Open the Developer Mode app every few weeks and press **Extend**, or the sideloaded apps are removed (reinstall the IPK if that happens).
@@ -63,15 +76,16 @@ Command-line alternative with LG's CLI (`npm i -g @webos-tools/cli`):
 
 ```bash
 ares-setup-device            # add the monitor (IP + passphrase from Developer Mode)
-ares-install -d <name> dist/com.mytcam.app_1.0.0_all.ipk
+ares-install -d <name> dist/com.mytcam.app_1.1.0_all.ipk
 ares-launch  -d <name> com.mytcam.app
 ```
 
 ## First use
 
 1. Open myTcam → **Add recorder**.
-2. Enter the recorder's **IP address**, **HTTP port** (usually 80), **RTSP port** (usually 554), **username** and **password**, the same ones you use in gCMOB.
-   On the DVR you can find these under *Main Menu → Network → TCP/IP* and *Network → Port*.
+2. Choose how to connect:
+   * **InstaOn (serial number)**: enter the **SN** from gCMOB (device details), plus the same **username** and **password** as in gCMOB. Works from anywhere (experimental).
+   * **Local IP address**: enter the recorder's **IP address**, **HTTP port** (usually 80) and **RTSP port** (usually 554). On the DVR: *Main Menu → Network → TCP/IP* and *Network → Port*.
 3. **Test connection** → **Save**. Camera names come from the recorder.
 
 ### Remote keys
@@ -118,6 +132,11 @@ node tools/fake-dvr.js
 node tools/test-pipeline.js     # RTSP → fMP4 for H.264 and H.265, decoded with ffmpeg; CGI APIs
 python3 tools/test-ui.py /tmp/ui 2560x1080   # drives the app with remote keys at a given screen size
 
+# InstaOn: simulated cloud + recorder (relays to fake-dvr), optional --loss 0.05 --auth --no-direct
+node tools/fake-p2p.js
+node tools/p2p-probe.js 2101011696002410 --pass admin123 --server 127.0.0.1:18800
+node tools/bridge.js --port 8724 --p2p-test-server 127.0.0.1:18800 && python3 tools/test-ui-p2p.py
+
 # Build the installable package
 python3 tools/build-ipk.py      # → dist/com.mytcam.app_<version>_all.ipk
 # or, with LG's CLI: ares-package webos webos/service -o dist
@@ -143,13 +162,14 @@ webos/                 the webOS app (packaged as com.mytcam.app)
     lib/digest.js      HTTP/RTSP digest auth
     lib/ws.js          minimal WebSocket server
     lib/server.js      local HTTP + WebSocket bridge
+    lib/p2p/           InstaOn / Dahua P2P: cloud handshake, PTCP tunnel, reconnecting target
 tools/                 bridge runner, fake DVR, tests, IPK builder
 dist/                  prebuilt .ipk
 ```
 
 ### Known limits / next steps
 
-* No P2P (see above). No alarm push or two-way audio yet.
+* InstaOn is experimental and unconfirmed against the real CP Plus cloud (see above). No alarm push or two-way audio yet.
 * Recorder passwords are stored in the app's local storage on the monitor.
 * Playback plays a whole file or hour from its start; there's no seek bar yet.
 * Tested against a simulated CP Plus/Dahua recorder and desktop Chrome at 16:9, 21:9 and QHD sizes. Real-device testing on the target monitor is the next step.

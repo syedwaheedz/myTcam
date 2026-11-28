@@ -15,7 +15,11 @@ function arg(name, def) {
   return i > 0 ? process.argv[i + 1] : def;
 }
 
+var p2pTest = arg('p2p-test-server', null); // e.g. 127.0.0.1:18800 for tools/fake-p2p.js
+var hs = require('../webos/service/lib/p2p/handshake');
+
 bridge.createServer({
+  p2pCloudConfig: p2pTest ? Object.assign({}, hs.CLOUDS.easy4ip, { server: p2pTest.split(':')[0], port: parseInt(p2pTest.split(':')[1], 10) }) : null,
   host: arg('host', '0.0.0.0'),
   port: parseInt(arg('port', '8723'), 10),
   staticDir: path.join(__dirname, '..', 'webos'),

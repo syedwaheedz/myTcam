@@ -5,7 +5,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = Nav.KEY;
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
 
   // ---------------- storage ----------------
   var store = {
@@ -57,7 +57,9 @@
     if (tokens[dev.id] && !force) return Promise.resolve(tokens[dev.id]);
     return api('/api/session', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ host: dev.host, httpPort: dev.httpPort, rtspPort: dev.rtspPort, user: dev.user, pass: dev.pass })
+      body: JSON.stringify(dev.mode === 'p2p'
+        ? { mode: 'p2p', serial: dev.serial, cloud: dev.cloud || 'auto', user: dev.user, pass: dev.pass }
+        : { host: dev.host, httpPort: dev.httpPort, rtspPort: dev.rtspPort, user: dev.user, pass: dev.pass })
     }).then(function (j) { tokens[dev.id] = j.token; return j.token; });
   }
 
@@ -128,7 +130,7 @@
       var html = devices.map(function (d) {
         return '<div class="card" data-focus data-dev="' + esc(d.id) + '">' +
           '<div class="title">' + esc(d.name || d.host) + '</div>' +
-          '<div class="sub">' + esc(d.host) + (d.model ? ' · ' + esc(d.model) : '') + '</div>' +
+          '<div class="sub">' + (d.mode === 'p2p' ? 'InstaOn · ' + esc(d.serial) : esc(d.host)) + (d.model ? ' · ' + esc(d.model) : '') + '</div>' +
           '<div class="sub">' + (d.channels && d.channels.length ? d.channels.length + ' cameras' : '') + '</div>' +
           '<span class="badge" data-status="' + esc(d.id) + '">…</span></div>';
       }).join('');
@@ -170,8 +172,18 @@
 
   // ---------------- Add / edit device ----------------
   var form = $('#device-form');
+  var screenDevice = $('#screen-device');
+  function setConnMode(m) {
+    screenDevice.setAttribute('data-mode', m);
+    $$('[data-conn]').forEach(function (b) { b.classList.toggle('selected', b.getAttribute('data-conn') === m); });
+  }
+  $$('[data-conn]').forEach(function (b) {
+    b.addEventListener('click', function () { setConnMode(b.getAttribute('data-conn')); });
+  });
   function formValues() {
     return {
+      mode: screenDevice.getAttribute('data-mode') || 'ip',
+      serial: form.serial.value.trim().toUpperCase().replace(/\s+/g, ''),
       name: form.name.value.trim(),
       host: form.host.value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''),
       httpPort: parseInt(form.httpPort.value, 10) || 80,
@@ -187,6 +199,8 @@
       var d = p.id ? findDevice(p.id) : null;
       this.editing = d;
       $('#device-form-title').textContent = d ? 'Edit recorder' : 'Add recorder';
+      setConnMode(d ? (d.mode || 'ip') : 'p2p');
+      form.serial.value = d && d.serial ? d.serial : '';
       form.name.value = d ? d.name : '';
       form.host.value = d ? d.host : '';
       form.httpPort.value = d ? d.httpPort : 80;
@@ -195,17 +209,22 @@
       form.pass.value = d ? d.pass : '';
       $('#btn-delete').style.display = d ? '' : 'none';
       formStatus('');
-      Nav.first(d ? '#btn-test' : 'input[name=name]');
+      Nav.first(d ? '#btn-test' : '[data-conn="p2p"]');
     }
   });
 
+  function formError(v) {
+    if (v.mode === 'p2p' && !/^[0-9A-Z]{8,}$/.test(v.serial)) return 'Enter the serial number (SN) from gCMOB';
+    if (v.mode !== 'p2p' && !v.host) return 'Enter the IP address of the recorder';
+    return null;
+  }
   function testDevice(v) {
-    formStatus('Connecting to ' + v.host + '…');
+    formStatus(v.mode === 'p2p' ? 'Connecting through InstaOn to ' + v.serial + '… (can take up to 30 s)' : 'Connecting to ' + v.host + '…');
     var tmp = Object.assign({ id: '__test' }, v);
     delete tokens.__test;
     var ready = bridge ? Promise.resolve() : connectBridge();
     return ready.then(function () { return devApi(tmp, '/api/info'); }).then(function (j) {
-      formStatus('Connected: ' + (j.info.deviceType || 'recorder') + ' with ' + j.info.channels.length + ' cameras', 'ok');
+      formStatus('Connected: ' + (j.info.deviceType || 'recorder') + ' with ' + j.info.channels.length + ' cameras' + (j.info.via ? ' (' + j.info.via + ')' : ''), 'ok');
       return j.info;
     }, function (e) {
       formStatus(e.message || String(e), 'err');
@@ -215,19 +234,21 @@
 
   $('#btn-test').addEventListener('click', function () {
     var v = formValues();
-    if (!v.host) { formStatus('Enter the IP address of the recorder', 'err'); return; }
+    var fe = formError(v);
+    if (fe) { formStatus(fe, 'err'); return; }
     testDevice(v).catch(function () {});
   });
 
   $('#btn-save').addEventListener('click', function () {
     var v = formValues();
-    if (!v.host) { formStatus('Enter the IP address of the recorder', 'err'); return; }
+    var fe = formError(v);
+    if (fe) { formStatus(fe, 'err'); return; }
     var scr = screens.device;
     function commit(info) {
       var d = scr.editing;
       if (!d) { d = { id: 'd' + Date.now().toString(36) }; devices.push(d); }
       Object.assign(d, v);
-      if (!d.name) d.name = (info && info.deviceType) || v.host;
+      if (!d.name) d.name = (info && info.deviceType) || v.host || v.serial;
       if (info) { d.model = info.deviceType; if (info.channels.length) d.channels = info.channels; }
       if (!d.channels || !d.channels.length) d.channels = [1, 2, 3, 4].map(function (i) { return { id: i, name: 'CAM ' + i }; });
       delete tokens[d.id];

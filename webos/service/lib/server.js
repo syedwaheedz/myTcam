@@ -10,8 +10,9 @@ var WebSocket = require('./ws');
 var RtspClient = require('./rtsp').RtspClient;
 var Remuxer = require('./remuxer');
 var dahua = require('./dahua');
+var P2PTarget = require('./p2p/target');
 
-var VERSION = '1.0.0';
+var VERSION = '1.1.0';
 var MAX_BUFFERED = 4 * 1024 * 1024;
 
 var MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };
@@ -22,7 +23,12 @@ function createServer(opts) {
   var streams = 0;
   var log = opts.log || function () {};
 
-  function cfgKey(c) { return [c.host, c.httpPort, c.rtspPort, c.user, c.pass].join('\u0000'); }
+  function cfgKey(c) { return [c.mode, c.serial, c.host, c.httpPort, c.rtspPort, c.user, c.pass].join('\u0000'); }
+
+  // Every session resolves to a dahua.Device: directly by IP, or through an InstaOn tunnel.
+  function deviceOf(s) {
+    return s.p2p ? s.p2p.getDevice() : Promise.resolve(s.device);
+  }
 
   function getSession(token) {
     var s = token && sessions[token];
@@ -82,13 +88,20 @@ function createServer(opts) {
 
     if (p === '/api/session' && req.method === 'POST') {
       return readBody(req).then(function (b) {
-        if (!b.host) throw new Error('host is required');
-        var cfg = { host: String(b.host).trim(), httpPort: b.httpPort || 80, rtspPort: b.rtspPort || 554, user: b.user || 'admin', pass: b.pass || '' };
+        var p2p = b.mode === 'p2p';
+        if (p2p && !b.serial) throw new Error('serial number is required');
+        if (!p2p && !b.host) throw new Error('host is required');
+        var cfg = p2p
+          ? { mode: 'p2p', serial: String(b.serial).trim().toUpperCase(), cloud: b.cloud || 'auto', user: b.user || 'admin', pass: b.pass || '' }
+          : { mode: 'ip', host: String(b.host).trim(), httpPort: b.httpPort || 80, rtspPort: b.rtspPort || 554, user: b.user || 'admin', pass: b.pass || '' };
+        if (p2p && opts.p2pCloudConfig) cfg.cloudConfig = opts.p2pCloudConfig; // tests
         var key = cfgKey(cfg);
         var token = Object.keys(sessions).filter(function (t) { return sessions[t].key === key; })[0];
         if (!token) {
           token = crypto.randomBytes(16).toString('hex');
-          sessions[token] = { key: key, device: new dahua.Device(cfg), lastUsed: Date.now() };
+          sessions[token] = p2p
+            ? { key: key, p2p: new P2PTarget(cfg, log), lastUsed: Date.now() }
+            : { key: key, device: new dahua.Device(cfg), lastUsed: Date.now() };
         }
         send(res, 200, { ok: true, token: token });
       }).catch(function (e) { send(res, 400, { ok: false, error: e.message }); });
@@ -97,9 +110,19 @@ function createServer(opts) {
     if (p.indexOf('/api/') === 0) {
       var s = getSession(q.token);
       if (!s) return send(res, 403, { ok: false, error: 'unknown session' });
-      var dev = s.device;
+      return deviceOf(s).then(function (dev) { return route(dev); }, function (e) { fail(res, e); });
+    }
 
-      if (p === '/api/info') return dev.info().then(function (i) { send(res, 200, { ok: true, info: i }); }, function (e) { fail(res, e); });
+    if (req.method === 'GET' && serveStatic(req, res, p)) return;
+    send(res, 404, { ok: false, error: 'not found' });
+
+    function route(dev) {
+      if (p === '/api/info') {
+        return dev.info().then(function (i) {
+          if (dev.via) i.via = 'InstaOn ' + dev.via;
+          send(res, 200, { ok: true, info: i });
+        }, function (e) { fail(res, e); });
+      }
 
       if (p === '/api/snapshot') {
         return dev.snapshot(parseInt(q.ch || '1', 10)).then(function (r) {
@@ -121,9 +144,6 @@ function createServer(opts) {
       }
       return send(res, 404, { ok: false, error: 'not found' });
     }
-
-    if (req.method === 'GET' && serveStatic(req, res, p)) return;
-    send(res, 404, { ok: false, error: 'not found' });
   });
 
   server.on('upgrade', function (req, sock) {
@@ -142,7 +162,14 @@ function createServer(opts) {
       try { cmd = JSON.parse(msg); } catch (e) { ws.sendText(JSON.stringify({ type: 'error', message: 'bad request' })); ws.close(); return; }
       var s = getSession(cmd.token);
       if (!s) { ws.sendText(JSON.stringify({ type: 'error', message: 'unknown session' })); ws.close(); return; }
-      var dev = s.device;
+      if (s.p2p) ws.sendText(JSON.stringify({ type: 'status', message: 'Connecting through InstaOn…' }));
+      deviceOf(s).then(function (dev) { if (ws.open) startStream(dev, cmd); }, function (e) {
+        ws.sendText(JSON.stringify({ type: 'error', message: e.message }));
+        ws.close();
+      });
+    });
+
+    function startStream(dev, cmd) {
       var ch = parseInt(cmd.ch || 1, 10);
       var rtspUrl;
       if (cmd.mode === 'playback') {
@@ -182,7 +209,7 @@ function createServer(opts) {
         ws.close();
       });
       client.start();
-    });
+    }
   });
 
   return new Promise(function (resolve, reject) {

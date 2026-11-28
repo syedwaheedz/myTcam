@@ -40,7 +40,11 @@ with sync_playwright() as p:
 
     page.keyboard.press('Enter'); time.sleep(0.3)
     check(active(page) == 'screen-device', 'Enter opens add form')
-    # type into fields, moving with DOWN like a remote
+    # switch to "Local IP address", then type into fields moving with DOWN like a remote
+    check(focused(page) == 'InstaOn (serial number)', 'InstaOn option focused first: %s' % focused(page))
+    page.keyboard.press('ArrowRight'); page.keyboard.press('Enter'); time.sleep(0.2)
+    page.keyboard.press('ArrowDown')
+    check(focused(page) == 'name', 'down reaches Name: %s' % focused(page))
     page.keyboard.type('Shop DVR')
     page.keyboard.press('ArrowDown'); page.keyboard.type('127.0.0.1')
     page.keyboard.press('ArrowDown')  # http port

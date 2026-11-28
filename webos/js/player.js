@@ -44,6 +44,7 @@
     this.ws = ws;
     this.lastData = Date.now();
     this.gotInit = false;
+    this.info = null;
     ws.onopen = function () { ws.send(JSON.stringify(self.msg)); };
     ws.onmessage = function (e) {
       self.lastData = Date.now();
@@ -71,6 +72,7 @@
     if (m.type === 'error') { this.lastError = m.message; this.emit('error', m.message); return; }
     if (m.type === 'end') { this.ended = true; return; }
     if (m.type === 'connected') { this.emit('status', 'Waiting for video…'); return; }
+    if (m.type === 'status') { this.emit('status', m.message); return; }
     if (m.type === 'init') {
       this.info = m;
       this.emit('info', m);
@@ -151,7 +153,9 @@
       this._trim(false);
     }
     // stalled stream: reconnect
-    if (!this.unsupported && this.ws && Date.now() - this.lastData > 12000 && !(this.ended && !this.live)) {
+    // before the first picture allow time for an InstaOn connection to come up
+    var stallMs = this.info ? 12000 : 45000;
+    if (!this.unsupported && this.ws && Date.now() - this.lastData > stallMs && !(this.ended && !this.live)) {
       this.lastError = 'No video from recorder';
       try { this.ws.close(); } catch (e) { /* ignore */ }
       this.ws = null;
