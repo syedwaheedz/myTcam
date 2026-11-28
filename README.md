@@ -1,11 +1,11 @@
 # myTShare
 
-A small tool for getting apps you build onto your LG webOS screen (TV or smart monitor) without going through the LG Content Store.
+A small tool for getting apps you build onto your LG webOS screen (TV or smart monitor) without going through the LG Content Store. It runs on an **Android phone** (via Termux), a Mac or a PC.
 
 Drag an `.ipk` into the browser page and myTShare installs it on the screen and launches it. You can also run `npx mytshare deploy ./my-app` to package, install and launch an app from its source folder. It wraps LG's official [webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-introduction) (`ares-*`, installed automatically), so it uses the supported Developer Mode path and doesn't need root.
 
 ```
- your PC  ──(myTShare: web UI / CLI)──►  ares-install over SSH :9922  ──►  LG webOS screen (Developer Mode)
+ your phone ──(myTShare: web UI / CLI)──►  ares-install over SSH :9922  ──►  LG webOS screen (Developer Mode)
 ```
 
 ## 1. One-time setup on the screen
@@ -18,18 +18,36 @@ Drag an `.ipk` into the browser page and myTShare installs it on the screen and 
 
 > **Monitors (e.g. UltraGear with webOS, firmware 03.x):** if searching the store for "Developer Mode" finds nothing, LG doesn't offer Developer Mode for that model/region, and no tool can sideload apps onto it without rooting. Let us know and we'll look at an alternative, such as hosting your app as a web page and opening it in the screen's built-in Web Browser.
 
-## 2. Run myTShare on your PC
+## 2. Run myTShare on your Android phone (no PC needed)
 
-Requires Node.js 18 or newer.
+myTShare runs on the phone inside **Termux**, a free Linux terminal app, and you use it from Chrome on the same phone. The phone and the screen must be on the same Wi-Fi.
 
-```bash
-npm install
-npm start            # opens http://localhost:8765
-```
+1. Install **Termux** from [F-Droid](https://f-droid.org/packages/com.termux/) or its [GitHub releases](https://github.com/termux/termux-app/releases). The Play Store version is outdated and won't install packages.
+2. Open Termux and run these commands one at a time:
+
+   ```bash
+   pkg update -y && pkg install -y nodejs-lts git gh
+   gh auth login                      # choose GitHub.com → HTTPS → "Login with a web browser"
+   gh repo clone syedwaheedz/myTcam
+   cd myTcam && npm install
+   ```
+
+3. Start it:
+
+   ```bash
+   termux-wake-lock                   # stops Android from pausing Termux in the background
+   npm start
+   ```
+
+4. Open **Chrome** on the phone and go to **http://localhost:8765**.
+
+Next time, just open Termux and run `cd myTcam && npm start`. To get updates, run `git pull` in `myTcam`.
+
+(On a Mac or PC it's the same: install Node.js 18+, then `npm install` and `npm start`.)
 
 On the page, open **Pair a new screen**, enter a name (e.g. `ultragear`), the IP and the passphrase, then click **Pair**. After that:
 
-- **Drop an `.ipk`** onto the page to install it (it launches automatically if "Launch after installing" is ticked).
+- **Choose an `.ipk`** (tap the box and pick it from Downloads), or **paste a download link** to an `.ipk` (for example a GitHub release asset) and tap **Install from link**. The app launches automatically if "Launch after installing" is ticked.
 - **Your installed apps:** launch, close or uninstall apps you've sideloaded.
 - **Extend dev session:** Developer Mode turns itself off after about **50 hours**. This button resets the timer for you, so you don't have to open the app on the screen. Your apps disappear if the session expires.
 

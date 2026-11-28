@@ -36,7 +36,7 @@
 <body>
 <main>
   <h1>myTShare</h1>
-  <p class="sub">Drop an app here to install it on your LG webOS screen.</p>
+  <p class="sub">Send your apps to your LG webOS screen.</p>
 
   <section class="card">
     <h2>Screen</h2>
@@ -55,8 +55,8 @@
       </ol>
       <form class="row" id="pairForm">
         <input id="pName" placeholder="Name (e.g. ultragear)" required>
-        <input id="pHost" placeholder="IP (e.g. 192.168.1.40)" required>
-        <input id="pPass" placeholder="Passphrase" maxlength="6" required>
+        <input id="pHost" inputmode="decimal" placeholder="IP (e.g. 192.168.1.40)" required>
+        <input id="pPass" placeholder="Passphrase" maxlength="6" autocapitalize="characters" autocomplete="off" required>
         <button type="submit">Pair</button>
       </form>
     </details>
@@ -64,10 +64,14 @@
 
   <section class="card">
     <div id="drop" tabindex="0" role="button">
-      <strong>Drop an .ipk file here</strong>
-      or click to choose one
+      <strong>Choose an .ipk file</strong>
+      tap here, or drop one on the box
     </div>
-    <input type="file" id="file" accept=".ipk" hidden>
+    <input type="file" id="file" hidden>
+    <form class="row" id="urlForm" style="margin-top:12px">
+      <input id="ipkUrl" type="url" inputmode="url" placeholder="…or paste a download link to an .ipk" required>
+      <button type="submit">Install from link</button>
+    </form>
     <label class="row" style="margin-top:10px"><input type="checkbox" id="launch" checked> Launch after installing</label>
   </section>
 
@@ -158,6 +162,19 @@ async function installFile(file) {
     loadApps();
   } catch (e) { log(`Install failed: ${e.message}`, 'err'); }
 }
+
+$('urlForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!dev()) return log('Pair a screen first', 'err');
+  const url = $('ipkUrl').value.trim();
+  log(`Downloading ${url} and sending it to ${dev()}…`);
+  try {
+    const r = await post('/api/install-url', { device: dev(), url, launch: $('launch').checked });
+    log(`Installed ${r.appId || 'app'}${r.launched ? ' and launched it' : ''}`, 'ok');
+    $('ipkUrl').value = '';
+    loadApps();
+  } catch (err) { log(`Install failed: ${err.message}`, 'err'); }
+};
 
 const drop = $('drop');
 drop.onclick = () => $('file').click();
