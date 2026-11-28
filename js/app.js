@@ -166,12 +166,35 @@
     $('btn-test').addEventListener('click', testConnection);
     $('btn-connect').addEventListener('click', connect);
     $('btn-forget').addEventListener('click', forgetDvr);
+    $('pass-toggle').addEventListener('click', togglePassword);
+    $('dvr-pass').addEventListener('input', updatePassCount);
+    updatePassCount();
     $('dvr-host').focus();
+  }
+
+  function togglePassword() {
+    var input = $('dvr-pass');
+    var showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    $('pass-toggle').textContent = showing ? 'Show' : 'Hide';
+  }
+
+  // On a TV on-screen keyboard it's easy to add a trailing space or an auto-capital; show the count and flag spaces.
+  function updatePassCount() {
+    var v = $('dvr-pass').value;
+    var count = $('pass-count');
+    if (!v) { count.textContent = ''; count.className = 'field-count'; return; }
+    var spaces = v !== v.trim();
+    count.textContent = '(' + v.length + ' characters' + (spaces ? ', has a leading/trailing space' : '') + ')';
+    count.className = 'field-count' + (spaces ? ' warn' : '');
   }
 
   function forgetDvr() {
     try { localStorage.removeItem(SETTINGS_KEY); } catch (e) { }
     ['dvr-host', 'dvr-user', 'dvr-pass', 'proxy-url'].forEach(function (id) { $(id).value = ''; });
+    $('dvr-pass').type = 'password';
+    $('pass-toggle').textContent = 'Show';
+    updatePassCount();
     setStatus('Saved DVR details removed from this TV', 'success');
   }
 

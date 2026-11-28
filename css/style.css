@@ -433,6 +433,23 @@ html, body {
 .snapshot-preview img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
 .snapshot-caption { padding: 12px 20px; font-size: 20px; background: var(--surface); }
 
+/* Credential field extras */
+.input-with-btn { display: flex; gap: 8px; }
+.input-with-btn input { flex: 1; }
+.field-btn {
+  padding: 0 20px;
+  font-size: 18px;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.field-btn:focus { border-color: var(--focus-ring); }
+.field-count { font-size: 15px; color: var(--text-dim); }
+.field-count.warn { color: #ffb4a9; }
+
 /* Utility */
 .hidden { display: none !important; }
 

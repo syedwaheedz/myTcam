@@ -12,7 +12,7 @@
       <h1 class="setup-title">myTcam</h1>
       <p class="setup-subtitle">CP Plus / Dahua DVR viewer</p>
 
-      <div class="setup-form">
+      <form class="setup-form" autocomplete="off" onsubmit="return false">
         <div class="form-row">
           <div class="form-group grow">
             <label for="dvr-host">DVR IP address</label>
@@ -26,11 +26,14 @@
         <div class="form-row">
           <div class="form-group grow">
             <label for="dvr-user">Username</label>
-            <input id="dvr-user" type="text" class="focusable" placeholder="admin" autocomplete="off">
+            <input id="dvr-user" type="text" class="focusable" placeholder="e.g. viewer" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
           </div>
           <div class="form-group grow">
-            <label for="dvr-pass">Password</label>
-            <input id="dvr-pass" type="password" class="focusable" autocomplete="off">
+            <label for="dvr-pass">Password <span id="pass-count" class="field-count"></span></label>
+            <div class="input-with-btn">
+              <input id="dvr-pass" type="password" class="focusable" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+              <button id="pass-toggle" type="button" class="focusable field-btn">Show</button>
+            </div>
           </div>
         </div>
         <div class="form-row">
@@ -70,7 +73,8 @@
         </div>
         <div id="setup-status" class="setup-status" role="status"></div>
         <p class="setup-hint">▲ ▼ move between fields  ·  ◀ ▶ change a selection  ·  OK to type or press</p>
-      </div>
+        <p class="setup-hint">On the recorder, find the IP under Main Menu → Network → TCP/IP, and the HTTP/RTSP ports under Network → Port.</p>
+      </form>
     </div>
   </div>
 
