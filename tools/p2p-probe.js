@@ -13,6 +13,43 @@ var path = require('path');
 var hs = require('../webos/service/lib/p2p/handshake');
 var dahua = require('../webos/service/lib/dahua');
 var RtspClient = require('../webos/service/lib/rtsp').RtspClient;
+var net = require('net');
+
+// Open one PTCP realm straight to a device port and send a minimal HTTP request,
+// logging CONN and any bytes returned. Isolates 'realm never connects' from
+// 'realm connects but device never answers'.
+function rawRealmTest(session, port) {
+  return new Promise(function (resolve) {
+    var realm = session.openRealm(port, 15000);
+    var gotConn = false, bytesIn = 0;
+    var done = false;
+    function finish(msg, good) {
+      if (done) return; done = true;
+      (good ? ok : bad)(msg);
+      try { realm.end(); } catch (e) {}
+      resolve();
+    }
+    realm.on('connect', function () {
+      gotConn = true;
+      ok('channel opened (device accepted the connection to port ' + port + ')');
+      // a tiny HTTP request the DVR should answer with 401 + WWW-Authenticate
+      realm.write(Buffer.from('GET /cgi-bin/magicBox.cgi?action=getSystemInfo HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n'));
+    });
+    realm.on('data', function (d) {
+      bytesIn += d.length;
+      if (bytesIn <= d.length) log('first bytes from DVR: ' + JSON.stringify(d.slice(0, 48).toString('latin1')));
+    });
+    realm.on('close', function () {
+      if (bytesIn) finish(bytesIn + ' bytes returned by the DVR — tunnel data path works', true);
+      else if (gotConn) finish('channel opened but the DVR sent no HTTP data (data path stalls here)', false);
+    });
+    realm.on('error', function (e) { finish('channel did not open: ' + e.message, false); });
+    setTimeout(function () {
+      if (bytesIn) finish(bytesIn + ' bytes returned by the DVR — tunnel data path works', true);
+      else finish(gotConn ? 'channel opened but no DVR data within 15 s (data path stalls)' : 'channel never opened within 15 s', false);
+    }, 16000);
+  });
+}
 
 var args = process.argv.slice(2);
 function opt(n, d) { var i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; }
@@ -35,7 +72,7 @@ function step(s) { console.log('• ' + s); log('== ' + s); }
 function ok(s) { console.log('  ✔ ' + s); log('OK ' + s); }
 function bad(s) { console.log('  ✘ ' + s); log('FAIL ' + s); }
 
-var conn = { serial: serial, user: user, pass: pass, cloud: opt('cloud', 'auto'), relay: args.indexOf('--relay') >= 0, log: log };
+var conn = { serial: serial, user: user, pass: pass, cloud: opt('cloud', 'auto'), relay: args.indexOf('--relay') >= 0, log: log, trace: log };
 var srv = opt('server', null); // testing against tools/fake-p2p.js
 if (srv) { var p = srv.split(':'); conn.cloudConfig = Object.assign({}, hs.CLOUDS.easy4ip, { server: p[0], port: parseInt(p[1], 10) }); conn.cloud = 'instaon'; }
 
@@ -46,7 +83,10 @@ step('Connecting to ' + serial + ' through the ' + (srv ? 'test' : conn.cloud) +
   session = r.session;
   ok('P2P tunnel up via ' + r.cloud + ' (' + r.mode + ') in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s');
   session.on('error', function (e) { bad('tunnel: ' + e.message); });
-  return Promise.all([session.forward(80), session.forward(554)]);
+  step('Raw tunnel test: opening a channel to the DVR web port (80)');
+  return rawRealmTest(session, 80).then(function () {
+    return Promise.all([session.forward(80), session.forward(554)]);
+  });
 }).then(function (ports) {
   var dev = new dahua.Device({ host: '127.0.0.1', httpPort: ports[0], rtspPort: ports[1], user: user, pass: pass });
   step('Reading recorder info over the tunnel (HTTP)');

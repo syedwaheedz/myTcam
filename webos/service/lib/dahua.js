@@ -29,7 +29,7 @@ Device.prototype._raw = function (path, timeout) {
         resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) });
       });
     });
-    req.setTimeout(timeout || 8000, function () { req.destroy(new Error('Recorder did not answer (HTTP ' + self.host + ':' + self.httpPort + ')')); });
+    req.setTimeout(timeout || self.httpTimeout || 8000, function () { req.destroy(new Error('Recorder did not answer (HTTP ' + self.host + ':' + self.httpPort + ')')); });
     req.on('error', reject);
     req.end();
   });

@@ -55,7 +55,7 @@ node tools/p2p-probe.js <SERIAL> --user admin --pass '<password>'
 
 It prints each step: cloud lookup, tunnel, recorder info, a snapshot (saved to `p2p-snapshot.jpg`) and 8 seconds of live video. It also writes `p2p-probe.log`, which never contains the password; share it if a step fails. Options: `--cloud instaon|easy4ip`, `--relay` (skip hole punching), `-v` (show the whole exchange).
 
-**On the monitor:** in *Add recorder → InstaOn*, **Diagnose** probes the CP Plus / Dahua cloud server names on common ports and lists which ones answer. If one answers for your serial number, enter it under **Cloud server** (host:port).
+**On the monitor:** in *Add recorder → InstaOn*, **Diagnose** probes the CP Plus / Dahua cloud server names on common ports and lists which ones answer. After a **Test connection** in InstaOn mode, the box also shows a live **tunnel trace** (cloud handshake, direct/relay mode, and the per-channel realm: bind → CONN → bytes), so you can see exactly how far the connection gets.
 
 **Local IP alternative:** if the monitor and recorder are on the same network, "Local IP address" mode is faster and doesn't depend on the cloud. Port forwarding or a VPN also work with that mode.
 
@@ -69,7 +69,7 @@ Apps outside the LG Content Store are installed with LG's free **Developer Mode*
 2. **On the monitor:** open **Apps** (LG Content Store), search **"Developer Mode"**, install it, open it, sign in, and turn **Dev Mode Status** on. The monitor restarts.
 3. Open Developer Mode again and turn **Key Server** on. Note the IP address it shows.
 4. **On your Mac/PC:** install **webOS Dev Manager** (<https://github.com/webosbrew/dev-manager-desktop/releases>). Add the device with the monitor's IP and the passphrase shown in the Developer Mode app.
-5. In Dev Manager: **Apps → Install** → choose `dist/com.mytcam.app_1.2.0_all.ipk`.
+5. In Dev Manager: **Apps → Install** → choose `dist/com.mytcam.app_1.2.1_all.ipk`.
 6. myTcam appears in the monitor's app list.
 
 > Developer Mode sessions expire after a while. Open the Developer Mode app every few weeks and press **Extend**, or the sideloaded apps are removed (reinstall the IPK if that happens).
@@ -78,7 +78,7 @@ Command-line alternative with LG's CLI (`npm i -g @webos-tools/cli`):
 
 ```bash
 ares-setup-device            # add the monitor (IP + passphrase from Developer Mode)
-ares-install -d <name> dist/com.mytcam.app_1.2.0_all.ipk
+ares-install -d <name> dist/com.mytcam.app_1.2.1_all.ipk
 ares-launch  -d <name> com.mytcam.app
 ```
 

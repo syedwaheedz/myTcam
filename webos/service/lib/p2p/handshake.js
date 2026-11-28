@@ -254,7 +254,7 @@ function connect(opts) {
       return aux.response(10000, false).catch(function () { return null; }); // "Server Nat Info!" from the agent
     }).then(function () {
       // PTCP with the relay agent: gives us the sign for the direct link (or carries the relay)
-      var relaySess = new ptcp.Session(aux.sock, { address: agent.host, port: agent.port }, { log: log });
+      var relaySess = new ptcp.Session(aux.sock, { address: agent.host, port: agent.port }, { log: log, trace: opts.trace });
       aux.sock.removeAllListeners('message');
       aux.sock.on('message', relaySess._onMsg);
       relaySess.sync();
@@ -315,7 +315,7 @@ function connect(opts) {
       return sleep(800);
     }).then(function () {
       dev.inbox = [];
-      var sess = new ptcp.Session(dev.sock, { address: peer.host, port: peer.port }, { log: log });
+      var sess = new ptcp.Session(dev.sock, { address: peer.host, port: peer.port }, { log: log, trace: opts.trace });
       sess.sync();
       return sess.waitFor(function (b) { return b.equals(ptcp.SYNC); }, 6000).then(function () {
         sess.send(ptcp.command(0x19, sign));

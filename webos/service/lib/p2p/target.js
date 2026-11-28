@@ -7,7 +7,13 @@ var dahua = require('../dahua');
 
 function P2PTarget(cfg, log) {
   this.cfg = cfg;
-  this.log = log || function () {};
+  this.traceLog = [];
+  var self = this;
+  this.log = function (m) {
+    (log || function () {})(m);
+    self.traceLog.push(new Date().toISOString().slice(11, 23) + ' ' + m);
+    if (self.traceLog.length > 300) self.traceLog.shift();
+  };
   this.device = null;
   this.connecting = null;
   this.state = 'idle';
@@ -24,7 +30,9 @@ P2PTarget.prototype.getDevice = function () {
   var cfg = this.cfg;
   this.connecting = hs.connectAny({
     serial: cfg.serial, user: cfg.user, pass: cfg.pass, cloud: cfg.cloud || 'auto',
-    cloudConfig: cfg.cloudConfig, log: function (m) { self.log('[p2p ' + cfg.serial + '] ' + m); }
+    cloudConfig: cfg.cloudConfig,
+    log: function (m) { self.log('[p2p ' + cfg.serial + '] ' + m); },
+    trace: cfg.trace ? function (m) { self.log('[trace ' + cfg.serial + '] ' + m); } : null
   }).then(function (r) {
     self.session = r.session;
     self.via = r.cloud + '/' + r.mode;
@@ -34,6 +42,8 @@ P2PTarget.prototype.getDevice = function () {
     return Promise.all([r.session.forward(80), r.session.forward(554)]);
   }).then(function (ports) {
     self.device = new dahua.Device({ host: '127.0.0.1', httpPort: ports[0], rtspPort: ports[1], user: cfg.user, pass: cfg.pass });
+    self.device.maxParallel = 1;              // one CGI call at a time over the tunnel
+    self.device.httpTimeout = 20000;          // P2P relay can be slow
     self.device.via = self.via;
     self.state = 'up';
     self.lastError = null;

@@ -26,7 +26,13 @@ var SIGN = crypto.randomBytes(16);
 var log = function () { if (process.env.VERBOSE) console.log.apply(console, ['[fake-p2p]'].concat([].slice.call(arguments))); };
 
 function sock(port) { var s = dgram.createSocket('udp4'); s.bind(port, '127.0.0.1'); return s; }
+PORTS.relaydevice = 18805;  // device's PTCP socket in true-relay mode
+PORTS.agentback = 18806;    // agent<->device link; device replies here
 var S = {}; Object.keys(PORTS).forEach(function (k) { S[k] = sock(PORTS[k]); });
+// device -> agentback -> client (close the relay loop)
+S.agentback.on('message', function (msg) {
+  if (relayClientAddr) S.agent.send(msg, relayClientAddr.port, relayClientAddr.address);
+});
 
 function reply(s, rinfo, code, status, body) {
   var txt = 'HTTP/1.1 ' + code + ' ' + status + '\r\nCSeq: 1\r\n' + (body ? 'Content-Length: ' + body.length + '\r\n' : '') + '\r\n' + (body || '');
@@ -100,16 +106,34 @@ S.relay.on('message', function (msg, rinfo) {
 
 // ---- agent: text first, then PTCP (sign provider, or full relay when --no-direct) ----
 var agentSess = null;
+var TRUE_RELAY = process.argv.indexOf('--true-relay') > 0;
+var relayClientAddr = null;   // client's addr as seen by the agent
+var relayDeviceSess = null;   // device PTCP endpoint (true-relay mode)
 S.agent.on('message', function (msg, rinfo) {
-  if (msg.toString('latin1', 0, 4) === 'PTCP') return;
+  if (msg.toString('latin1', 0, 4) === 'PTCP') {
+    if (TRUE_RELAY) {
+      // blind UDP relay: client<->agent<->device. Remember the client, forward to the device socket.
+      if (!relayClientAddr || (rinfo.port === relayClientAddr.port && rinfo.address === relayClientAddr.address)) {
+        relayClientAddr = rinfo;
+        // forward client's PTCP to the device endpoint via the agentback link
+        S.agentback.send(msg, PORTS.relaydevice, '127.0.0.1');
+      }
+    }
+    return;
+  }
   var r = parseReq(msg);
   if (r.path === '/relay/start/tok123') {
     agentClient = rinfo;
+    relayClientAddr = rinfo;
     reply(S.agent, rinfo, 200, 'OK');
-    // device answers the p2p-channel request now
     if (pendingChannel) setTimeout(function () { reply(S.main, pendingChannel.rinfo, 200, 'OK', pendingChannel.body); }, 150);
-    if (agentSess) agentSess.close2();
-    agentSess = makeDeviceSession(S.agent, rinfo, true);
+    if (!TRUE_RELAY) {
+      if (agentSess) agentSess.close2();
+      agentSess = makeDeviceSession(S.agent, rinfo, true);
+    } else if (!relayDeviceSess) {
+      // device PTCP endpoint, reachable via the agent relay; its sign is served too
+      relayDeviceSess = makeDeviceSession(S.relaydevice, { address: '127.0.0.1', port: PORTS.agentback }, true);
+    }
   }
 });
 

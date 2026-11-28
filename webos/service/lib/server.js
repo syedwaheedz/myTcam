@@ -13,7 +13,7 @@ var dahua = require('./dahua');
 var P2PTarget = require('./p2p/target');
 var p2pHandshake = require('./p2p/handshake');
 
-var VERSION = '1.2.0';
+var VERSION = '1.2.1';
 var MAX_BUFFERED = 4 * 1024 * 1024;
 
 var MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };
@@ -100,10 +100,11 @@ function createServer(opts) {
         var cfg = p2p
           ? { mode: 'p2p', serial: String(b.serial).trim().toUpperCase(), cloud: b.cloud || 'auto', cloudServer: b.cloudServer || '', user: b.user || 'admin', pass: b.pass || '' }
           : { mode: 'ip', host: String(b.host).trim(), httpPort: b.httpPort || 80, rtspPort: b.rtspPort || 554, user: b.user || 'admin', pass: b.pass || '' };
+        if (p2p) cfg.trace = true;
         if (p2p && cfg.cloudServer) {
           var cs = String(cfg.cloudServer).trim().replace(/^\w+:\/\//, '');
           var ci = cs.lastIndexOf(':');
-          cfg.cloudConfig = Object.assign({}, p2pHandshake.CLOUDS.easy4ip, { server: ci > 0 ? cs.slice(0, ci) : cs, port: ci > 0 ? parseInt(cs.slice(ci + 1), 10) : 8800 });
+          cfg.cloudConfig = Object.assign({}, p2pHandshake.CLOUDS.instaon, { server: ci > 0 ? cs.slice(0, ci) : cs, port: ci > 0 ? parseInt(cs.slice(ci + 1), 10) : 8800 });
           cfg.cloud = 'custom';
         }
         if (p2p && opts.p2pCloudConfig) { cfg.cloudConfig = opts.p2pCloudConfig; cfg.cloud = 'custom'; } // tests
@@ -129,6 +130,9 @@ function createServer(opts) {
     send(res, 404, { ok: false, error: 'not found' });
 
     function route(dev) {
+      if (p === '/api/p2plog') {
+        return send(res, 200, { ok: true, log: s.p2p ? s.p2p.traceLog : [], via: s.p2p && s.p2p.via });
+      }
       if (p === '/api/info') {
         return dev.info().then(function (i) {
           if (dev.via) i.via = 'InstaOn ' + dev.via;

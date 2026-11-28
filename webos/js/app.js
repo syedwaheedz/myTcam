@@ -5,7 +5,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = Nav.KEY;
-  var VERSION = '1.2.0';
+  var VERSION = '1.2.1';
 
   // ---------------- storage ----------------
   var store = {
@@ -221,6 +221,16 @@
     if (v.mode !== 'p2p' && !v.host) return 'Enter the IP address of the recorder';
     return null;
   }
+  function showTunnelLog() {
+    if (!tokens.__test) return;
+    api('/api/p2plog?token=' + tokens.__test).then(function (j) {
+      if (!j.log || !j.log.length) return;
+      var box = $('#diag');
+      box.className = 'diag show';
+      var lines = j.log.slice(-26);
+      box.textContent = 'Tunnel trace' + (j.via ? ' (' + j.via + ')' : '') + ':\n' + lines.join('\n');
+    }).catch(function () {});
+  }
   function testDevice(v) {
     formStatus(v.mode === 'p2p' ? 'Connecting through InstaOn to ' + v.serial + '… (can take up to 30 s)' : 'Connecting to ' + v.host + '…');
     var tmp = Object.assign({ id: '__test' }, v);
@@ -228,9 +238,11 @@
     var ready = bridge ? Promise.resolve() : connectBridge();
     return ready.then(function () { return devApi(tmp, '/api/info'); }).then(function (j) {
       formStatus('Connected: ' + (j.info.deviceType || 'recorder') + ' with ' + j.info.channels.length + ' cameras' + (j.info.via ? ' (' + j.info.via + ')' : ''), 'ok');
+      if (v.mode === 'p2p') showTunnelLog();
       return j.info;
     }, function (e) {
       formStatus(e.message || String(e), 'err');
+      if (v.mode === 'p2p') showTunnelLog();
       throw e;
     });
   }

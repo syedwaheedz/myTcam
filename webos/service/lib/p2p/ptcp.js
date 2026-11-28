@@ -46,6 +46,8 @@ function Session(sock, peer, opts) {
   this.sock = sock;
   this.peer = peer;
   this.log = opts.log || function () {};
+  this.trace = opts.trace || function () {};
+  this.bytesOut = 0; this.bytesIn = 0;
   this.sent = 0; this.recv = 0; this.count = 0; this.id = 0; this.rmid = 0;
   this.unacked = [];   // { sent, len, buf, at, rto, tries }
   this.queue = [];     // bodies waiting for window space
@@ -158,7 +160,8 @@ Session.prototype._deliver = function (body) {
     if (rr) rr._status(status);
     return;
   }
-  if (type === 0x13) return; // heartbeat (already acked)
+  if (type === 0x12 && body.length >= 12) {} // handled above
+  if (type === 0x13) { this.trace && this.trace('heartbeat <-'); return; } // heartbeat (already acked)
   this.emit('command', body);
 };
 
@@ -253,6 +256,7 @@ Session.prototype.openRealm = function (port, timeoutMs) {
   var r = new Realm(this, id, port);
   this.realms[id] = r;
   var bind = Buffer.concat([Buffer.from([0x11, 0, 0, 0]), u32(id), u32(0), u32(port), Buffer.from([127, 0, 0, 1])]);
+  this.trace('realm ' + id.toString(16) + ' bind -> port ' + port);
   this.send(bind);
   var t = setTimeout(function () {
     if (!r.connected) { r.emit('error', new Error('P2P: device did not open port ' + port)); r._end(true); }
@@ -279,12 +283,13 @@ Session.prototype.forward = function (remotePort) {
       if (self.closed) { client.destroy(); return; }
       var realm = self.openRealm(remotePort);
       var pending = [];
-      client.on('data', function (d) { if (realm.connected) realm.write(d); else pending.push(d); });
-      realm.on('connect', function () { pending.forEach(function (d) { realm.write(d); }); pending = []; });
-      realm.on('data', function (d) { if (!client.destroyed) client.write(d); });
+      client.on('data', function (d) { self.bytesOut += d.length; if (realm.connected) realm.write(d); else pending.push(d); });
+      realm.on('connect', function () { self.trace('realm ' + realm.id.toString(16) + ' CONN (port ' + remotePort + ')'); pending.forEach(function (d) { realm.write(d); }); pending = []; });
+      realm.on('data', function (d) { self.bytesIn += d.length; self.trace('realm ' + realm.id.toString(16) + ' <- ' + d.length + ' bytes (total in ' + self.bytesIn + ')'); if (!client.destroyed) client.write(d); });
+      realm.on('error', function (e) { self.trace('realm ' + realm.id.toString(16) + ' error: ' + e.message); });
       realm.on('close', function () { client.destroy(); });
       realm.on('error', function () { client.destroy(); });
-      client.on('close', function () { realm.end(); });
+      client.on('close', function () { self.trace('local client closed realm ' + realm.id.toString(16)); realm.end(); });
       client.on('error', function () { realm.end(); });
     });
     server.on('error', reject);

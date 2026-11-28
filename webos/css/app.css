@@ -138,3 +138,13 @@ h3 { font-size: 1.077rem; margin: 1.231rem 0 0.538rem; color: var(--muted); font
 [data-mode="ip"] [data-for="p2p"], [data-mode="p2p"] [data-for="ip"] { display: none !important; }
 .diag { display: none; margin: 0; background: #05070a; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.6rem 0.8rem; font-size: 0.7rem; line-height: 1.35; color: var(--muted); white-space: pre-wrap; max-height: 14rem; overflow: hidden; }
 .diag.show { display: block; }
+
+/* ---- Centre content on any panel size (16:9, 21:9, QHD, curved) ---- */
+/* The device/settings .content IS the form-wrap (one flex row of form + help).
+   Centre it in the screen and cap its width; centre its items vertically. */
+#screen-device .content, #screen-settings .content {
+  align-self: center; width: 100%; max-width: 80rem; align-items: center;
+}
+/* Home and playback .content are normal blocks: cap width and centre. */
+#screen-home .content { align-self: center; width: 100%; max-width: 92rem; }
+#screen-playback .content { align-self: center; width: 100%; max-width: 84rem; }
