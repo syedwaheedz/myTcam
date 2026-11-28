@@ -1,0 +1,36 @@
+# go2rtc configuration for myTcam
+# Run on a local server (Raspberry Pi, NAS, Docker, etc.)
+# Install: https://github.com/AlexxIT/go2rtc
+#
+# This converts RTSP from your DVR to HLS for the webOS app.
+# Edit the IP, credentials, and channel count below.
+
+streams:
+  # Channel 1 - sub stream (for grid view)
+  dvr_ch1_sub:
+    - rtsp://admin:YOUR_PASSWORD@192.168.1.108:554/cam/realmonitor?channel=1&subtype=1
+  # Channel 1 - main stream (for fullscreen)
+  dvr_ch1_main:
+    - rtsp://admin:YOUR_PASSWORD@192.168.1.108:554/cam/realmonitor?channel=1&subtype=0
+
+  # Channel 2
+  dvr_ch2_sub:
+    - rtsp://admin:YOUR_PASSWORD@192.168.1.108:554/cam/realmonitor?channel=2&subtype=1
+  dvr_ch2_main:
+    - rtsp://admin:YOUR_PASSWORD@192.168.1.108:554/cam/realmonitor?channel=2&subtype=0
+
+  # Channel 3
+  dvr_ch3_sub:
+    - rtsp://admin:YOUR_PASSWORD@192.168.1.108:554/cam/realmonitor?channel=3&subtype=1
+  dvr_ch3_main:
+    - rtsp://admin:YOUR_PASSWORD@192.168.1.108:554/cam/realmonitor?channel=3&subtype=0
+
+  # Channel 4
+  dvr_ch4_sub:
+    - rtsp://admin:YOUR_PASSWORD@192.168.1.108:554/cam/realmonitor?channel=4&subtype=1
+  dvr_ch4_main:
+    - rtsp://admin:YOUR_PASSWORD@192.168.1.108:554/cam/realmonitor?channel=4&subtype=0
+
+# go2rtc API runs on port 1984 by default
+# HLS streams available at: http://SERVER_IP:1984/api/stream.m3u8?src=dvr_ch1_sub
+# WebRTC also available at: http://SERVER_IP:1984/api/webrtc?src=dvr_ch1_sub

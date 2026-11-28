@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=1920, height=1080, initial-scale=1.0">
+  <title>myTcam</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Setup View -->
+  <div id="view-setup" class="view active">
+    <div class="setup-container">
+      <h1 class="setup-title">myTcam</h1>
+      <p class="setup-subtitle">CP Plus / Dahua DVR Viewer</p>
+
+      <div class="setup-form">
+        <div class="form-group">
+          <label for="dvr-host">DVR IP Address</label>
+          <input id="dvr-host" type="text" class="focusable" placeholder="192.168.1.108" data-nav="setup">
+        </div>
+        <div class="form-group">
+          <label for="dvr-port">HTTP Port</label>
+          <input id="dvr-port" type="text" class="focusable" placeholder="80" data-nav="setup">
+        </div>
+        <div class="form-group">
+          <label for="dvr-user">Username</label>
+          <input id="dvr-user" type="text" class="focusable" placeholder="admin" data-nav="setup">
+        </div>
+        <div class="form-group">
+          <label for="dvr-pass">Password</label>
+          <input id="dvr-pass" type="password" class="focusable" data-nav="setup">
+        </div>
+        <div class="form-group">
+          <label for="stream-mode">Stream Mode</label>
+          <select id="stream-mode" class="focusable" data-nav="setup">
+            <option value="hls">HLS (via proxy)</option>
+            <option value="mjpeg">MJPEG (direct)</option>
+            <option value="snapshot">Snapshot polling</option>
+          </select>
+        </div>
+        <div class="form-group" id="proxy-group">
+          <label for="proxy-url">Proxy URL (go2rtc / MediaMTX)</label>
+          <input id="proxy-url" type="text" class="focusable" placeholder="http://192.168.1.50:1984" data-nav="setup">
+        </div>
+        <div class="form-group">
+          <label for="channel-count">Number of Channels</label>
+          <select id="channel-count" class="focusable" data-nav="setup">
+            <option value="4">4</option>
+            <option value="8">8</option>
+            <option value="16">16</option>
+          </select>
+        </div>
+
+        <div class="form-actions">
+          <button id="btn-test" class="focusable btn" data-nav="setup">Test Connection</button>
+          <button id="btn-connect" class="focusable btn btn-primary" data-nav="setup">Connect</button>
+        </div>
+
+        <div id="setup-status" class="setup-status"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Grid View -->
+  <div id="view-live" class="view">
+    <div id="camera-grid" class="camera-grid grid-2x2"></div>
+    <div id="live-osd" class="osd">
+      <span id="osd-info"></span>
+      <span id="osd-time"></span>
+    </div>
+    <div id="live-toolbar" class="toolbar hidden">
+      <button class="focusable tool-btn" data-action="grid-2x2" data-nav="toolbar">2x2</button>
+      <button class="focusable tool-btn" data-action="grid-3x3" data-nav="toolbar">3x3</button>
+      <button class="focusable tool-btn" data-action="grid-4x4" data-nav="toolbar">4x4</button>
+      <button class="focusable tool-btn" data-action="snapshot" data-nav="toolbar">Snap</button>
+      <button class="focusable tool-btn" data-action="playback" data-nav="toolbar">Playback</button>
+      <button class="focusable tool-btn" data-action="settings" data-nav="toolbar">Settings</button>
+    </div>
+  </div>
+
+  <!-- Single Camera Fullscreen View -->
+  <div id="view-single" class="view">
+    <div id="single-container" class="single-container"></div>
+    <div id="single-osd" class="osd">
+      <span id="single-osd-ch"></span>
+      <span id="single-osd-time"></span>
+    </div>
+    <!-- PTZ overlay -->
+    <div id="ptz-overlay" class="ptz-overlay hidden">
+      <div class="ptz-ring">
+        <button class="ptz-btn ptz-up focusable" data-ptz="Up">&#9650;</button>
+        <button class="ptz-btn ptz-left focusable" data-ptz="Left">&#9664;</button>
+        <button class="ptz-btn ptz-center focusable" data-ptz="stop">&#9632;</button>
+        <button class="ptz-btn ptz-right focusable" data-ptz="Right">&#9654;</button>
+        <button class="ptz-btn ptz-down focusable" data-ptz="Down">&#9660;</button>
+      </div>
+      <div class="ptz-zoom">
+        <button class="ptz-btn focusable" data-ptz="ZoomTele">Z+</button>
+        <button class="ptz-btn focusable" data-ptz="ZoomWide">Z-</button>
+      </div>
+      <div class="ptz-presets" id="ptz-presets"></div>
+    </div>
+  </div>
+
+  <!-- Playback View -->
+  <div id="view-playback" class="view">
+    <div class="playback-container">
+      <div id="playback-player" class="playback-player"></div>
+      <div class="playback-controls">
+        <div class="playback-timeline">
+          <div class="form-group">
+            <label for="pb-channel">Channel</label>
+            <select id="pb-channel" class="focusable" data-nav="playback"></select>
+          </div>
+          <div class="form-group">
+            <label for="pb-date">Date</label>
+            <input id="pb-date" type="date" class="focusable" data-nav="playback">
+          </div>
+          <div class="form-group">
+            <label for="pb-start">Start Time</label>
+            <input id="pb-start" type="time" class="focusable" value="00:00" data-nav="playback">
+          </div>
+          <div class="form-group">
+            <label for="pb-end">End Time</label>
+            <input id="pb-end" type="time" class="focusable" value="23:59" data-nav="playback">
+          </div>
+        </div>
+        <div class="form-actions">
+          <button id="btn-search-rec" class="focusable btn" data-nav="playback">Search</button>
+          <button id="btn-play-rec" class="focusable btn btn-primary" data-nav="playback">Play</button>
+        </div>
+        <div id="recording-list" class="recording-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/md5.js"></script>
+  <script src="js/dahua-api.js"></script>
+  <script src="js/stream.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

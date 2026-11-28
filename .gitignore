@@ -1,0 +1,4 @@
+node_modules/
+*.ipk
+.DS_Store
+*.log
