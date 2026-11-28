@@ -11,8 +11,9 @@ var RtspClient = require('./rtsp').RtspClient;
 var Remuxer = require('./remuxer');
 var dahua = require('./dahua');
 var P2PTarget = require('./p2p/target');
+var p2pHandshake = require('./p2p/handshake');
 
-var VERSION = '1.1.0';
+var VERSION = '1.1.1';
 var MAX_BUFFERED = 4 * 1024 * 1024;
 
 var MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };
@@ -23,7 +24,7 @@ function createServer(opts) {
   var streams = 0;
   var log = opts.log || function () {};
 
-  function cfgKey(c) { return [c.mode, c.serial, c.host, c.httpPort, c.rtspPort, c.user, c.pass].join('\u0000'); }
+  function cfgKey(c) { return [c.mode, c.serial, c.cloudServer, c.host, c.httpPort, c.rtspPort, c.user, c.pass].join('\u0000'); }
 
   // Every session resolves to a dahua.Device: directly by IP, or through an InstaOn tunnel.
   function deviceOf(s) {
@@ -86,15 +87,26 @@ function createServer(opts) {
 
     if (p === '/api/ping') return send(res, 200, { ok: true, version: VERSION, streams: streams });
 
+    if (p === '/api/p2pscan') {
+      return p2pHandshake.scan({ serial: q.serial ? String(q.serial).trim().toUpperCase() : '', log: log })
+        .then(function (r) { send(res, 200, { ok: true, result: r }); }, function (e) { fail(res, e); });
+    }
+
     if (p === '/api/session' && req.method === 'POST') {
       return readBody(req).then(function (b) {
         var p2p = b.mode === 'p2p';
         if (p2p && !b.serial) throw new Error('serial number is required');
         if (!p2p && !b.host) throw new Error('host is required');
         var cfg = p2p
-          ? { mode: 'p2p', serial: String(b.serial).trim().toUpperCase(), cloud: b.cloud || 'auto', user: b.user || 'admin', pass: b.pass || '' }
+          ? { mode: 'p2p', serial: String(b.serial).trim().toUpperCase(), cloud: b.cloud || 'auto', cloudServer: b.cloudServer || '', user: b.user || 'admin', pass: b.pass || '' }
           : { mode: 'ip', host: String(b.host).trim(), httpPort: b.httpPort || 80, rtspPort: b.rtspPort || 554, user: b.user || 'admin', pass: b.pass || '' };
-        if (p2p && opts.p2pCloudConfig) cfg.cloudConfig = opts.p2pCloudConfig; // tests
+        if (p2p && cfg.cloudServer) {
+          var cs = String(cfg.cloudServer).trim().replace(/^\w+:\/\//, '');
+          var ci = cs.lastIndexOf(':');
+          cfg.cloudConfig = Object.assign({}, p2pHandshake.CLOUDS.easy4ip, { server: ci > 0 ? cs.slice(0, ci) : cs, port: ci > 0 ? parseInt(cs.slice(ci + 1), 10) : 8800 });
+          cfg.cloud = 'custom';
+        }
+        if (p2p && opts.p2pCloudConfig) { cfg.cloudConfig = opts.p2pCloudConfig; cfg.cloud = 'custom'; } // tests
         var key = cfgKey(cfg);
         var token = Object.keys(sessions).filter(function (t) { return sessions[t].key === key; })[0];
         if (!token) {

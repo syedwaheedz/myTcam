@@ -5,7 +5,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = Nav.KEY;
-  var VERSION = '1.1.0';
+  var VERSION = '1.1.1';
 
   // ---------------- storage ----------------
   var store = {
@@ -58,7 +58,7 @@
     return api('/api/session', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(dev.mode === 'p2p'
-        ? { mode: 'p2p', serial: dev.serial, cloud: dev.cloud || 'auto', user: dev.user, pass: dev.pass }
+        ? { mode: 'p2p', serial: dev.serial, cloud: dev.cloud || 'auto', cloudServer: dev.cloudServer || '', user: dev.user, pass: dev.pass }
         : { host: dev.host, httpPort: dev.httpPort, rtspPort: dev.rtspPort, user: dev.user, pass: dev.pass })
     }).then(function (j) { tokens[dev.id] = j.token; return j.token; });
   }
@@ -184,6 +184,7 @@
     return {
       mode: screenDevice.getAttribute('data-mode') || 'ip',
       serial: form.serial.value.trim().toUpperCase().replace(/\s+/g, ''),
+      cloudServer: form.cloudServer.value.trim(),
       name: form.name.value.trim(),
       host: form.host.value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''),
       httpPort: parseInt(form.httpPort.value, 10) || 80,
@@ -201,6 +202,8 @@
       $('#device-form-title').textContent = d ? 'Edit recorder' : 'Add recorder';
       setConnMode(d ? (d.mode || 'ip') : 'p2p');
       form.serial.value = d && d.serial ? d.serial : '';
+      form.cloudServer.value = d && d.cloudServer ? d.cloudServer : '';
+      $('#diag').className = 'diag'; $('#diag').textContent = '';
       form.name.value = d ? d.name : '';
       form.host.value = d ? d.host : '';
       form.httpPort.value = d ? d.httpPort : 80;
@@ -260,6 +263,22 @@
       formStatus('Could not reach the recorder, saved anyway. You can edit it later.', 'err');
       setTimeout(function () { commit(null); }, 1200);
     });
+  });
+
+  $('#btn-diag').addEventListener('click', function () {
+    var v = formValues();
+    var box = $('#diag');
+    box.className = 'diag show';
+    box.textContent = 'Probing CP Plus / Dahua cloud servers… (about 5 s)';
+    var ready = bridge ? Promise.resolve() : connectBridge();
+    ready.then(function () { return api('/api/p2pscan?serial=' + encodeURIComponent(v.serial)); }).then(function (j) {
+      var r = j.result, out = ['DNS:'];
+      Object.keys(r.dns).forEach(function (h) { out.push('  ' + h + ' → ' + r.dns[h]); });
+      out.push('Answers' + (v.serial ? ' for ' + v.serial : '') + ':');
+      if (!r.answers.length) out.push('  none — no server answered on the ports tried');
+      r.answers.forEach(function (a) { out.push('  ' + a.server + '  ' + a.code + ' ' + a.status + '  ' + a.body); });
+      box.textContent = out.join('\n');
+    }).catch(function (e) { box.textContent = 'Diagnostics failed: ' + e.message; });
   });
 
   $('#btn-delete').addEventListener('click', function () {

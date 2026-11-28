@@ -347,3 +347,38 @@ function connectAny(opts) {
 }
 
 module.exports = { connect: connect, connectAny: connectAny, CLOUDS: CLOUDS, parseXml: parseXml, parseResponse: parseResponse, deviceInfo: deviceInfo, ofb: ofb, passKey: passKey, invAddr: invAddr };
+
+// ---------------------------------------------------------------------------
+// Diagnostics: which host:port answers the cloud protocol, and what does it say?
+var SCAN_HOSTS = ['instaonserverctc.com', 'www.instaonserverctc.com', 'p2p.instaonserverctc.com', 'www.instaon.com', 'instaon.com', 'p2p.instaon.com', 'www.easy4ipcloud.com'];
+var SCAN_PORTS = [8800, 8801, 8802, 8806, 8808, 8888, 8000, 8080, 80, 443, 9800, 9000, 1800, 18800, 12000, 15000];
+
+function scan(opts) {
+  var log = opts.log || function () {};
+  var hosts = opts.hosts || SCAN_HOSTS, ports = opts.ports || SCAN_PORTS;
+  var cloud = CLOUDS.easy4ip;
+  var ep = new Endpoint(cloud, function () {});
+  var results = { dns: {}, answers: [] };
+  return ep.bind().then(function () {
+    return Promise.all(hosts.map(function (h) {
+      return resolveHost(h).then(function (ip) { results.dns[h] = ip; }, function (e) { results.dns[h] = 'no DNS (' + e.message.split(': ').pop() + ')'; });
+    }));
+  }).then(function () {
+    var byAddr = {};
+    hosts.forEach(function (h) {
+      var ip = results.dns[h];
+      if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return;
+      ports.forEach(function (p) { byAddr[ip + ':' + p] = h + ':' + p; ep.request(ip, p, opts.serial ? '/online/p2psrv/' + opts.serial : '/probe/p2psrv'); });
+    });
+    ep.sock.removeAllListeners('message');
+    ep.sock.on('message', function (msg, rinfo) {
+      var r = parseResponse(msg);
+      var name = byAddr[rinfo.address + ':' + rinfo.port] || (rinfo.address + ':' + rinfo.port);
+      results.answers.push({ server: name, code: r.code, status: r.status, body: JSON.stringify(r.body).slice(0, 120) });
+      log('answer from ' + name + ': ' + r.code + ' ' + r.status);
+    });
+    return sleep(opts.waitMs || 3500);
+  }).then(function () { ep.close(); return results; }, function (e) { ep.close(); throw e; });
+}
+
+module.exports.scan = scan;

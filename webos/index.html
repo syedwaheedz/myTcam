@@ -36,6 +36,7 @@
         </div>
         <label>Name<input data-focus name="name" placeholder="ARComplex"></label>
         <label data-for="p2p">Serial number (SN) – as shown in gCMOB device details<input data-focus name="serial" placeholder="2101011696002410" autocapitalize="characters"></label>
+        <label data-for="p2p">Cloud server (optional, host:port – leave empty unless Diagnose found one)<input data-focus name="cloudServer" placeholder="automatic"></label>
         <label data-for="ip">IP address or hostname<input data-focus name="host" placeholder="192.168.1.108"></label>
         <div class="row" data-for="ip">
           <label>HTTP port<input data-focus name="httpPort" type="number" value="80"></label>
@@ -48,10 +49,12 @@
         <div class="actions">
           <button type="button" class="btn" data-focus id="btn-test">Test connection</button>
           <button type="button" class="btn primary" data-focus id="btn-save">Save</button>
+          <button type="button" class="btn ghost" data-focus id="btn-diag" data-for="p2p">Diagnose</button>
           <button type="button" class="btn danger" data-focus id="btn-delete">Delete</button>
           <button type="button" class="btn ghost" data-focus data-back>Cancel</button>
         </div>
         <div id="device-form-status" class="status"></div>
+        <pre id="diag" class="diag"></pre>
       </form>
       <aside class="help">
         <div data-for="p2p">
