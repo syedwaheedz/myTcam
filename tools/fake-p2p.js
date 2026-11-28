@@ -21,7 +21,8 @@ var USER = 'admin', PASS = 'admin123';
 var SALT = '5daf91fc5cfc1be8e081cfb08f792726';
 var CLOUD = hs.CLOUDS.easy4ip;
 var PORTS = { main: 18800, p2psrv: 18801, relay: 18802, agent: 18803, device: 18804 };
-var FORWARD = { 554: 8554, 80: 8080 };
+var FORWARD = { 80: 8080, 37777: +arg('dhip', 8777), 25001: +arg('sdk', 25101) };
+FORWARD[+arg('rtsp-dev', 554)] = 8554; // DVR's RTSP port (installers sometimes move it)
 var SIGN = crypto.randomBytes(16);
 var log = function () { if (process.env.VERBOSE) console.log.apply(console, ['[fake-p2p]'].concat([].slice.call(arguments))); };
 
@@ -188,6 +189,7 @@ function makeDeviceSession(s, peer, isAgent) {
       var target = FORWARD[port];
       log('bind realm', realmId.toString(16), 'port', port);
       var r = sess.acceptRealm(realmId, port);
+      if (!target) { r.confirm(); setTimeout(function () { r.end(); }, 6000); return; } // like the real DVR: CONN, silence, DISC
       var c = net.connect(target, '127.0.0.1', function () { r.confirm(); });
       c.on('data', function (d) { r.write(d); });
       c.on('close', function () { r.end(); });

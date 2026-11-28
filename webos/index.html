@@ -43,8 +43,8 @@
           <label>RTSP port<input data-focus name="rtspPort" type="number" value="554"></label>
         </div>
         <div class="row">
-          <label>Username<input data-focus name="user" value="admin"></label>
-          <label>Password<input data-focus name="pass" type="password"></label>
+          <label>Username<input data-focus name="user" value="admin" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+          <label>Password <span id="pass-count" class="pass-count"></span><span class="pass-wrap"><input data-focus name="pass" type="password" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false"><button type="button" class="btn ghost eye" data-focus id="btn-showpass">Show</button></span></label>
         </div>
         <div class="actions">
           <button type="button" class="btn" data-focus id="btn-test">Test connection</button>

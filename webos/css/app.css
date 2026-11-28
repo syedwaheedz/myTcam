@@ -74,6 +74,10 @@ h3 { font-size: 1.077rem; margin: 1.231rem 0 0.538rem; color: var(--muted); font
 .form label { display: flex; flex-direction: column; gap: 0.385rem; color: var(--muted); font-size: 0.923rem; }
 .form .row { display: flex; gap: 0.923rem; }
 .form .row label { flex: 1; }
+.pass-count { color: var(--muted); font-size: 0.846rem; }
+.pass-wrap { display: flex; gap: 0.615rem; align-items: stretch; }
+.pass-wrap input { flex: 1; min-width: 0; }
+.pass-wrap .eye { padding: 0 1.077rem; font-size: 0.923rem; white-space: nowrap; }
 .form input, .form select {
   background: var(--panel); border: 3px solid var(--line); border-radius: 0.462rem; padding: 0.615rem 0.769rem;
   color: var(--text); font-size: 1.077rem; outline: none;

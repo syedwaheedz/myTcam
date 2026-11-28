@@ -226,8 +226,8 @@
     if (!tokens.__test) return Promise.resolve();
     var box = $('#diag'); box.className = 'diag show';
     var help = $('#device-help'); if (help) help.classList.add('has-trace');
-    box.textContent = 'Testing which DVR ports answer over the tunnel… (up to 40 s)';
-    return api('/api/p2pprobe?token=' + tokens.__test).catch(function () {});
+    box.textContent = 'Testing login and live video the way gCMOB does… (up to 30 s)';
+    return api('/api/sdkdiag?token=' + tokens.__test).catch(function () {});
   }
   function showTunnelLog() {
     if (!tokens.__test) return;
@@ -250,7 +250,7 @@
       if (v.mode === 'p2p') showTunnelLog();
       return j.info;
     }, function (e) {
-      formStatus((e.message || String(e)) + (v.mode === 'p2p' ? ' — probing ports…' : ''), 'err');
+      formStatus((e.message || String(e)) + (v.mode === 'p2p' ? ' — running the SDK test…' : ''), 'err');
       if (v.mode === 'p2p') return runPortProbe().then(showTunnelLog, showTunnelLog).then(function () { throw e; });
       throw e;
     });
@@ -285,6 +285,23 @@
       setTimeout(function () { commit(null); }, 1200);
     });
   });
+
+  // Show / hide the password so typos and auto-capitalisation can be spotted.
+  $('#btn-showpass').addEventListener('click', function (e) {
+    e.preventDefault();
+    var f = document.querySelector('#screen-device input[name="pass"]');
+    var show = f.type === 'password';
+    f.type = show ? 'text' : 'password';
+    this.textContent = show ? 'Hide' : 'Show';
+    passCount();
+  });
+  function passCount() {
+    var f = document.querySelector('#screen-device input[name="pass"]'), c = $('#pass-count');
+    if (!f || !c) return;
+    var v = f.value, sp = /^\s|\s$/.test(v);
+    c.textContent = f.type === 'text' ? '(' + v.length + ' characters' + (sp ? ', starts/ends with a space!' : '') + ')' : '';
+  }
+  document.querySelector('#screen-device input[name="pass"]').addEventListener('input', passCount);
 
   $('#btn-diag').addEventListener('click', function () {
     var v = formValues();

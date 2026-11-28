@@ -62,6 +62,8 @@
   StreamPlayer.prototype._scheduleReconnect = function () {
     var self = this;
     if (this.closed || this.reconnectTimer) return;
+    // A wrong password / unidentified login will not fix itself; retrying only adds noise.
+    if (this.lastError && /not identified|rejected the login/.test(this.lastError)) { this.emit('status', this.lastError); return; }
     this.retries++;
     var delay = Math.min(15000, 1000 * Math.pow(2, Math.min(this.retries, 4)));
     this.emit('status', (this.lastError ? this.lastError + ' — ' : 'Connection lost — ') + 'retrying in ' + Math.round(delay / 1000) + ' s');
