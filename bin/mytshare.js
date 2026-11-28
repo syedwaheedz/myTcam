@@ -5,17 +5,17 @@ const os = require('os');
 const path = require('path');
 const ares = require('../lib/ares');
 
-const HELP = `tvshare - send your own apps to an LG webOS TV / monitor
+const HELP = `myTShare - send your own apps to an LG webOS TV / monitor
 
 Usage:
-  tvshare serve [--port 8765] [--lan]     Open the drag-and-drop web UI (default http://localhost:8765)
-  tvshare pair <name> <ip> <passphrase>   Pair a screen running the Developer Mode app
-  tvshare devices                         List paired screens
-  tvshare deploy <app-dir|file.ipk> [-d device] [--no-launch]
+  mytshare serve [--port 8765] [--lan]     Open the drag-and-drop web UI (default http://localhost:8765)
+  mytshare pair <name> <ip> <passphrase>   Pair a screen running the Developer Mode app
+  mytshare devices                         List paired screens
+  mytshare deploy <app-dir|file.ipk> [-d device] [--no-launch]
                                           Package (if a folder), install and launch an app
-  tvshare apps [-d device]                List apps you have installed
-  tvshare uninstall <appId> [-d device]   Remove an app
-  tvshare extend [-d device]              Reset the 50-hour Developer Mode session timer
+  mytshare apps [-d device]                List apps you have installed
+  mytshare uninstall <appId> [-d device]   Remove an app
+  mytshare extend [-d device]              Reset the 50-hour Developer Mode session timer
 `;
 
 function opt(args, name) {
@@ -46,7 +46,7 @@ async function main() {
     }
     case 'pair': {
       const [name, host, passphrase] = args;
-      if (!passphrase) throw new Error('Usage: tvshare pair <name> <ip> <passphrase>');
+      if (!passphrase) throw new Error('Usage: mytshare pair <name> <ip> <passphrase>');
       await ares.addDevice({ name, host, passphrase });
       await ares.setDefault(name);
       console.log(`Paired "${name}" (${host}) and set it as the default device.`);
@@ -60,12 +60,12 @@ async function main() {
     }
     case 'deploy': {
       const target = args[0];
-      if (!target) throw new Error('Usage: tvshare deploy <app-dir|file.ipk>');
+      if (!target) throw new Error('Usage: mytshare deploy <app-dir|file.ipk>');
       const noLaunch = flag(args, '--no-launch');
       let ipk = path.resolve(target);
       if (fs.statSync(ipk).isDirectory()) {
         console.log('Packaging...');
-        ipk = await ares.packageApp(ipk, fs.mkdtempSync(path.join(os.tmpdir(), 'tvshare-')));
+        ipk = await ares.packageApp(ipk, fs.mkdtempSync(path.join(os.tmpdir(), 'mytshare-')));
         console.log(`Built ${path.basename(ipk)}`);
       }
       console.log('Installing...');
@@ -82,7 +82,7 @@ async function main() {
       console.log((await ares.listApps(device)).join('\n') || '(no apps installed)');
       return;
     case 'uninstall':
-      if (!args[0]) throw new Error('Usage: tvshare uninstall <appId>');
+      if (!args[0]) throw new Error('Usage: mytshare uninstall <appId>');
       await ares.uninstall(device, args[0]);
       console.log(`Removed ${args[0]}`);
       return;

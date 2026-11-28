@@ -1,14 +1,14 @@
 {
-  "name": "mytcam",
+  "name": "mytshare",
   "version": "0.1.0",
-  "description": "Drop-and-install tool for sideloading your own apps onto LG webOS TVs and monitors (Developer Mode).",
+  "description": "myTShare: drop-and-install tool for sideloading your own apps onto LG webOS TVs and monitors (Developer Mode).",
   "license": "MIT",
   "private": true,
   "bin": {
-    "tvshare": "bin/tvshare.js"
+    "mytshare": "bin/mytshare.js"
   },
   "scripts": {
-    "start": "node bin/tvshare.js serve"
+    "start": "node bin/mytshare.js serve"
   },
   "engines": {
     "node": ">=18"

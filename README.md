@@ -1,11 +1,11 @@
-# myTcam / tvshare
+# myTShare
 
 A small tool for getting apps you build onto your LG webOS screen (TV or smart monitor) without going through the LG Content Store.
 
-Drag an `.ipk` into the browser page and tvshare installs it on the screen and launches it. You can also run `tvshare deploy ./my-app` to package, install and launch an app from its source folder. It wraps LG's official [webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-introduction) (`ares-*`, installed automatically), so it uses the supported Developer Mode path and doesn't need root.
+Drag an `.ipk` into the browser page and myTShare installs it on the screen and launches it. You can also run `npx mytshare deploy ./my-app` to package, install and launch an app from its source folder. It wraps LG's official [webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-introduction) (`ares-*`, installed automatically), so it uses the supported Developer Mode path and doesn't need root.
 
 ```
- your PC  ──(tvshare: web UI / CLI)──►  ares-install over SSH :9922  ──►  LG webOS screen (Developer Mode)
+ your PC  ──(myTShare: web UI / CLI)──►  ares-install over SSH :9922  ──►  LG webOS screen (Developer Mode)
 ```
 
 ## 1. One-time setup on the screen
@@ -18,7 +18,7 @@ Drag an `.ipk` into the browser page and tvshare installs it on the screen and l
 
 > **Monitors (e.g. UltraGear with webOS, firmware 03.x):** if searching the store for "Developer Mode" finds nothing, LG doesn't offer Developer Mode for that model/region, and no tool can sideload apps onto it without rooting. Let us know and we'll look at an alternative, such as hosting your app as a web page and opening it in the screen's built-in Web Browser.
 
-## 2. Run tvshare on your PC
+## 2. Run myTShare on your PC
 
 Requires Node.js 18 or newer.
 
@@ -38,20 +38,20 @@ On the page, open **Pair a new screen**, enter a name (e.g. `ultragear`), the IP
 ## CLI
 
 ```bash
-npx tvshare pair ultragear 192.168.1.40 AB12CD   # one-time pairing (also sets default)
-npx tvshare deploy examples/hello-tv               # package a folder → install → launch
-npx tvshare deploy dist/com.me.app_1.0.0_all.ipk   # install a ready-made .ipk
-npx tvshare apps                                   # list sideloaded apps
-npx tvshare uninstall com.me.app
-npx tvshare extend                                 # reset the 50h Developer Mode timer
-npx tvshare devices
+npx mytshare pair ultragear 192.168.1.40 AB12CD   # one-time pairing (also sets default)
+npx mytshare deploy examples/hello-tv               # package a folder → install → launch
+npx mytshare deploy dist/com.me.app_1.0.0_all.ipk   # install a ready-made .ipk
+npx mytshare apps                                   # list sideloaded apps
+npx mytshare uninstall com.me.app
+npx mytshare extend                                 # reset the 50h Developer Mode timer
+npx mytshare devices
 ```
 
-Add `-d <name>` to target a screen other than the default.
+The command is lowercase (`mytshare`) so it is easy to type. Add `-d <name>` to target a screen other than the default.
 
 ## Building your own app
 
-A webOS web app is just a folder with `index.html` and an `appinfo.json`. See [`examples/hello-tv`](examples/hello-tv) and try it with `npx tvshare deploy examples/hello-tv`. React, Vue and other frameworks work too: build them, add `appinfo.json` + an icon to the build output, and deploy that folder.
+A webOS web app is just a folder with `index.html` and an `appinfo.json`. See [`examples/hello-tv`](examples/hello-tv) and try it with `npx mytshare deploy examples/hello-tv`. React, Vue and other frameworks work too: build them, add `appinfo.json` + an icon to the build output, and deploy that folder.
 
 ## Troubleshooting
 
