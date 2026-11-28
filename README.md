@@ -1,11 +1,11 @@
 # myTShare
 
-A small tool for getting apps you build onto your LG webOS screen (TV or smart monitor) without going through the LG Content Store. It runs on an **Android phone** (via Termux), a Mac or a PC.
+A small tool for getting apps you build onto your LG webOS screen (TV or smart monitor) without going through the LG Content Store. It comes as an **Android app** (no PC needed), plus a web version for a Mac or PC.
 
-Drag an `.ipk` into the browser page and myTShare installs it on the screen and launches it. You can also run `npx mytshare deploy ./my-app` to package, install and launch an app from its source folder. It wraps LG's official [webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-introduction) (`ares-*`, installed automatically), so it uses the supported Developer Mode path and doesn't need root.
+Pick or share an `.ipk` on your phone and myTShare installs it on the screen and opens it. It uses LG's supported Developer Mode path (the same steps as LG's official [webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-introduction)), so the screen doesn't need to be rooted.
 
 ```
- your phone ──(myTShare: web UI / CLI)──►  ares-install over SSH :9922  ──►  LG webOS screen (Developer Mode)
+ myTShare (phone) ──Wi-Fi: key server :9991, SSH :9922──►  LG webOS screen (Developer Mode)
 ```
 
 ## 1. One-time setup on the screen
@@ -18,34 +18,26 @@ Drag an `.ipk` into the browser page and myTShare installs it on the screen and 
 
 > **Monitors (e.g. UltraGear with webOS, firmware 03.x):** if searching the store for "Developer Mode" finds nothing, LG doesn't offer Developer Mode for that model/region, and no tool can sideload apps onto it without rooting. Let us know and we'll look at an alternative, such as hosting your app as a web page and opening it in the screen's built-in Web Browser.
 
-## 2. Run myTShare on your Android phone (no PC needed)
+## 2. Install the myTShare app on your Android phone
 
-myTShare runs on the phone inside **Termux**, a free Linux terminal app, and you use it from Chrome on the same phone. The phone and the screen must be on the same Wi-Fi.
+1. On your phone, open **[Releases → myTShare (latest)](https://github.com/syedwaheedz/myTcam/releases/tag/android-latest)** (sign in to GitHub in the browser, since the repo is private) and download **myTShare.apk**.
+2. Open the downloaded file. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
+3. Open **myTShare** and tap **Pair screen**. Enter a name, plus the IP and passphrase shown in the Developer Mode app. Your phone and the screen must be on the same Wi-Fi.
 
-1. Install **Termux** from [F-Droid](https://f-droid.org/packages/com.termux/) or its [GitHub releases](https://github.com/termux/termux-app/releases). The Play Store version is outdated and won't install packages.
-2. Open Termux and run these commands one at a time:
+Then:
 
-   ```bash
-   pkg update -y && pkg install -y nodejs-lts git gh
-   gh auth login                      # choose GitHub.com → HTTPS → "Login with a web browser"
-   gh repo clone syedwaheedz/myTcam
-   cd myTcam && npm install
-   ```
+- **Choose .ipk file** to pick an app from your phone, or **paste a download link** (e.g. a GitHub release asset) and tap **Install from link**.
+- **Share** an `.ipk` (or a link to one) to **myTShare** from Files, Downloads, Drive or the browser.
+- **Installed apps:** open, close or uninstall what you've sideloaded.
+- **Extend dev session:** resets Developer Mode's ~50-hour timer (if the session expires, your sideloaded apps disappear).
 
-3. Start it:
+Every push that changes `android/` rebuilds the APK automatically (GitHub Actions) and replaces the file in that release. Installing the new APK over the old one keeps your paired screens.
 
-   ```bash
-   termux-wake-lock                   # stops Android from pausing Termux in the background
-   npm start
-   ```
+### Alternative: the web version (Mac / PC / Termux)
 
-4. Open **Chrome** on the phone and go to **http://localhost:8765**.
+The original Node.js tool is still here if you ever want it on a computer: install Node.js 18+, then `npm install` and `npm start`, and open http://localhost:8765.
 
-Next time, just open Termux and run `cd myTcam && npm start`. To get updates, run `git pull` in `myTcam`.
-
-(On a Mac or PC it's the same: install Node.js 18+, then `npm install` and `npm start`.)
-
-On the page, open **Pair a new screen**, enter a name (e.g. `ultragear`), the IP and the passphrase, then click **Pair**. After that:
+In the web version, open **Pair a new screen**, enter a name (e.g. `ultragear`), the IP and the passphrase, then click **Pair**. After that:
 
 - **Choose an `.ipk`** (tap the box and pick it from Downloads), or **paste a download link** to an `.ipk` (for example a GitHub release asset) and tap **Install from link**. The app launches automatically if "Launch after installing" is ticked.
 - **Your installed apps:** launch, close or uninstall apps you've sideloaded.
@@ -53,7 +45,7 @@ On the page, open **Pair a new screen**, enter a name (e.g. `ultragear`), the IP
 
 `npm start -- --lan` lets other machines on your network use the page (for example a teammate's laptop). Anyone who can reach the page can install apps on your screen, so only do this on a network you trust.
 
-## CLI
+## CLI (web version)
 
 ```bash
 npx mytshare pair ultragear 192.168.1.40 AB12CD   # one-time pairing (also sets default)
