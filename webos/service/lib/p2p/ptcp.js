@@ -144,9 +144,16 @@ Session.prototype._accept = function (p) {
 
 Session.prototype._deliver = function (body) {
   var type = body[0];
-  if (this.trace && body.length) {
-    var names = { 0x10: 'payload', 0x11: 'bind', 0x12: 'status', 0x13: 'heartbeat' };
-    if (type !== 0x13) this.trace('<- body ' + (names[type] || ('0x' + type.toString(16))) + ' len ' + body.length);
+  if (this.trace && body.length && type !== 0x13) {
+    if (type === 0x10 && body.length >= 12) {
+      var prealm = body.readUInt32BE(4);
+      this.trace('<- PAYLOAD realm ' + prealm.toString(16) + ' len ' + (body.readUInt32BE(0) & 0xffff) + (this.realms[prealm] ? ' (known)' : ' (UNKNOWN realm - dropped!)'));
+    } else if (type === 0x12 && body.length >= 12) {
+      var srealm = body.readUInt32BE(4);
+      this.trace('<- status realm ' + srealm.toString(16) + ' "' + body.slice(12).toString('latin1') + '"' + (this.realms[srealm] ? '' : ' (unknown realm)'));
+    } else {
+      this.trace('<- body 0x' + type.toString(16) + ' len ' + body.length);
+    }
   }
   if (body.length === 4 && body.equals(SYNC)) { this.emit('sync'); return; }
   if (type === 0x10 && body.length >= 12) {
