@@ -2,3 +2,6 @@ node_modules/
 *.ipk
 .DS_Store
 *.log
+webos/service/lib/p2p/login-samples.json
+dist/*.apk
+dist/*.zip

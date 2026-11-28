@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>myTcam</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <!-- Devices -->
+  <section id="screen-home" class="screen">
+    <header class="bar">
+      <div class="brand"><span class="logo">●</span> <span>myT<b>cam</b></span></div>
+      <div class="bar-actions">
+        <button class="btn ghost" data-focus id="btn-settings">Settings</button>
+      </div>
+    </header>
+    <div class="content">
+      <h1>Recorders</h1>
+      <div id="device-list" class="cards"></div>
+      <p class="hint">Use the arrow keys and OK on the remote, or point and click with the Magic Remote.</p>
+    </div>
+  </section>
+
+  <!-- Add / edit device -->
+  <section id="screen-device" class="screen">
+    <header class="bar">
+      <div class="brand"><span class="logo">●</span> <span id="device-form-title">Add recorder</span></div>
+    </header>
+    <div class="content form-wrap">
+      <form id="device-form" class="form" autocomplete="off" onsubmit="return false">
+        <div class="seg">
+          <button type="button" class="btn ghost" data-focus data-conn="p2p">InstaOn (serial number)</button>
+          <button type="button" class="btn ghost" data-focus data-conn="ip">Local IP address</button>
+        </div>
+        <label>Name<input data-focus name="name" placeholder="ARComplex"></label>
+        <label data-for="p2p">Serial number (SN) – as shown in gCMOB device details<input data-focus name="serial" placeholder="2101011696002410" autocapitalize="characters"></label>
+        <label data-for="p2p">Cloud server (optional, host:port – leave empty unless Diagnose found one)<input data-focus name="cloudServer" placeholder="automatic"></label>
+        <label data-for="ip">IP address or hostname<input data-focus name="host" placeholder="192.168.1.108"></label>
+        <div class="row" data-for="ip">
+          <label>HTTP port<input data-focus name="httpPort" type="number" value="80"></label>
+          <label>RTSP port<input data-focus name="rtspPort" type="number" value="554"></label>
+        </div>
+        <div class="row">
+          <label>Username<input data-focus name="user" value="admin" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+          <label>Password <span id="pass-count" class="pass-count"></span><span class="pass-wrap"><input data-focus name="pass" type="password" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false"><button type="button" class="btn ghost eye" data-focus id="btn-showpass">Show</button></span></label>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn" data-focus id="btn-test">Test connection</button>
+          <button type="button" class="btn primary" data-focus id="btn-save">Save</button>
+          <button type="button" class="btn ghost" data-focus id="btn-diag" data-for="p2p">Diagnose</button>
+          <button type="button" class="btn danger" data-focus id="btn-delete">Delete</button>
+          <button type="button" class="btn ghost" data-focus data-back>Cancel</button>
+        </div>
+        <div id="device-form-status" class="status"></div>
+      </form>
+      <aside class="help" id="device-help">
+        <div data-for="p2p">
+          <h3>InstaOn (experimental)</h3>
+          <p>Works from anywhere, like gCMOB: the monitor finds the recorder through the CP Plus cloud using its <b>serial number</b>.</p>
+          <p>In gCMOB open the device → <b>SN</b>. Use the same username and password as in gCMOB.</p>
+          <p>This uses an unofficial, reverse-engineered connection. If it fails, use gCMOB on your phone and tell us what the message says.</p>
+        </div>
+        <div data-for="ip">
+          <h3>Where to find these</h3>
+          <p>On the recorder: <b>Main Menu → Network → TCP/IP</b> shows the IP address.
+            <b>Network → Port</b> shows the HTTP port (usually 80) and RTSP port (usually 554).</p>
+          <p>Use the same username and password you use in gCMOB or on the recorder screen.</p>
+          <p>The monitor and the recorder must be on the same network, or the recorder must be reachable through port forwarding / DDNS.</p>
+        </div>
+        <pre id="diag" class="diag" data-focus data-scroll tabindex="0"></pre>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Live grid -->
+  <section id="screen-grid" class="screen">
+    <header class="bar">
+      <div class="brand"><span class="logo">●</span> <span id="grid-title"></span></div>
+      <div class="bar-actions">
+        <span class="pager" id="grid-pager"></span>
+        <button class="btn ghost small" data-focus data-layout="1">1</button>
+        <button class="btn ghost small" data-focus data-layout="4">4</button>
+        <button class="btn ghost small" data-focus data-layout="8">8</button>
+        <button class="btn ghost small" data-focus data-layout="9">9</button>
+        <button class="btn ghost small" data-focus data-layout="16">16</button>
+        <button class="btn ghost" data-focus id="btn-prev-page">◀</button>
+        <button class="btn ghost" data-focus id="btn-next-page">▶</button>
+        <button class="btn ghost" data-focus id="btn-playback">Playback</button>
+        <button class="btn ghost" data-focus id="btn-edit-device">Edit</button>
+      </div>
+    </header>
+    <div id="grid" class="grid"></div>
+  </section>
+
+  <!-- Fullscreen player (live + playback) -->
+  <section id="screen-player" class="screen">
+    <video id="video" muted autoplay playsinline></video>
+    <img id="player-snap" class="snap-fallback" alt="">
+    <div id="player-msg" class="player-msg"></div>
+    <div id="player-overlay" class="overlay">
+      <div class="overlay-top">
+        <div><span id="player-live-dot" class="live-dot"></span> <span id="player-title"></span></div>
+        <div id="player-info" class="muted"></div>
+      </div>
+      <div class="overlay-bottom">
+        <button class="btn ghost" data-focus id="btn-ch-prev">◀ Channel</button>
+        <button class="btn ghost" data-focus id="btn-stream">Main stream</button>
+        <button class="btn ghost" data-focus id="btn-ptz">PTZ</button>
+        <button class="btn ghost" data-focus id="btn-ch-playback">Playback</button>
+        <button class="btn ghost" data-focus id="btn-ch-next">Channel ▶</button>
+      </div>
+      <div id="ptz-help" class="ptz-help">PTZ mode: arrows move the camera · Red = zoom in · Green = zoom out · OK or Back = exit PTZ</div>
+    </div>
+  </section>
+
+  <!-- Playback search -->
+  <section id="screen-playback" class="screen">
+    <header class="bar">
+      <div class="brand"><span class="logo">●</span> Playback · <span id="pb-device"></span></div>
+    </header>
+    <div class="content">
+      <div class="pb-controls">
+        <button class="btn ghost" data-focus id="pb-ch-prev">◀</button>
+        <div class="pb-field"><small>Channel</small><span id="pb-channel"></span></div>
+        <button class="btn ghost" data-focus id="pb-ch-next">▶</button>
+        <span class="spacer"></span>
+        <button class="btn ghost" data-focus id="pb-day-prev">◀</button>
+        <div class="pb-field"><small>Date</small><span id="pb-date"></span></div>
+        <button class="btn ghost" data-focus id="pb-day-next">▶</button>
+        <span class="spacer"></span>
+        <button class="btn primary" data-focus id="pb-search">Search</button>
+      </div>
+      <h3>Recordings</h3>
+      <div id="pb-results" class="pb-results"></div>
+      <h3>Or play from an hour</h3>
+      <div id="pb-hours" class="pb-hours"></div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="screen-settings" class="screen">
+    <header class="bar">
+      <div class="brand"><span class="logo">●</span> Settings</div>
+    </header>
+    <div class="content form-wrap">
+      <form id="settings-form" class="form" onsubmit="return false">
+        <label>Grid view shows
+          <select data-focus name="gridMode">
+            <option value="snapshot">Snapshots (works on every monitor)</option>
+            <option value="live">Live video, up to 4 cameras (needs a capable monitor)</option>
+          </select>
+        </label>
+        <label>Snapshot refresh (seconds)
+          <select data-focus name="snapInterval">
+            <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="10">10</option>
+          </select>
+        </label>
+        <label>Full-screen stream
+          <select data-focus name="fullStream">
+            <option value="main">Main stream (best quality)</option>
+            <option value="sub">Sub stream (faster on slow networks)</option>
+          </select>
+        </label>
+        <label>Bridge address (leave empty to use the one built into the app)
+          <input data-focus name="bridgeUrl" placeholder="http://192.168.1.20:8723">
+        </label>
+        <div class="actions">
+          <button type="button" class="btn primary" data-focus id="btn-settings-save">Save</button>
+          <button type="button" class="btn ghost" data-focus data-back>Cancel</button>
+        </div>
+        <div id="settings-status" class="status"></div>
+      </form>
+      <aside class="help">
+        <h3>About</h3>
+        <p id="about-text">myTcam for webOS</p>
+        <p>Works with CP Plus and other Dahua-based DVRs, NVRs and cameras over your local network.</p>
+      </aside>
+    </div>
+  </section>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="js/luna.js"></script>
+  <script src="js/nav.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
