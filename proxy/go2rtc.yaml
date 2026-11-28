@@ -31,6 +31,13 @@ streams:
   dvr_ch4_main:
     - rtsp://admin:YOUR_PASSWORD@192.168.1.108:554/cam/realmonitor?channel=4&subtype=0
 
+# The app adds a temporary "dvr_playback" stream through the API for recordings, and its source URL
+# contains the DVR login. Keep go2rtc on your LAN only, and allow the app's origin for CORS
+# (a packaged webOS app sends Origin "null"). Not yet verified against a live go2rtc:
+# api:
+#   listen: ":1984"
+#   origin: "*"
+
 # go2rtc API runs on port 1984 by default
 # HLS streams available at: http://SERVER_IP:1984/api/stream.m3u8?src=dvr_ch1_sub
 # WebRTC also available at: http://SERVER_IP:1984/api/webrtc?src=dvr_ch1_sub

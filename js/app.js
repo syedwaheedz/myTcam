@@ -1,618 +1,639 @@
-// myTcam — Main Application
-// webOS DVR viewer for CP Plus / Dahua systems
+// myTcam: webOS viewer for CP Plus / Dahua DVRs
 
 (function () {
   'use strict';
 
-  // State
-  var state = {
-    currentView: 'setup',
-    gridLayout: '2x2',
-    channelCount: 4,
-    selectedCell: 0,
-    singleChannel: null,
-    toolbarVisible: false,
-    ptzVisible: false,
-    ptzActive: null
-  };
-
-  // Key codes
   var KEY = {
-    LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
-    ENTER: 13, BACK: 461,
+    LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406,
-    PLAY: 415, PAUSE: 19, FF: 417, REW: 412, STOP: 413
+    PLAY: 415, PAUSE: 19, STOP: 413
   };
 
-  // Settings persistence
-  function loadSettings() {
-    try {
-      var s = localStorage.getItem('myTcam_settings');
-      return s ? JSON.parse(s) : null;
-    } catch (e) { return null; }
+  // Desktop testing: F1-F4 stand in for the colour keys, Escape for Back.
+  var DESKTOP_ALIASES = { 112: KEY.RED, 113: KEY.GREEN, 114: KEY.YELLOW, 115: KEY.BLUE, 27: KEY.BACK, 8: KEY.BACK };
+
+  var GRID_COLS = { '2x2': 2, '3x3': 3, '4x4': 4 };
+
+  var state = {
+    view: 'setup',
+    grid: '2x2',
+    channelCount: 4,
+    selected: 0,
+    single: null,
+    toolbar: false,
+    ptz: false,
+    ptzMoving: null,
+    ptzSafety: null,
+    recording: null
+  };
+
+  // ---------- helpers ----------
+
+  function $(id) { return document.getElementById(id); }
+
+  function isVisible(el) { return !!(el.offsetWidth || el.offsetHeight); }
+
+  function focusablesIn(root) {
+    return Array.prototype.filter.call(root.querySelectorAll('.focusable'), isVisible);
   }
 
-  function saveSettings(cfg) {
-    try {
-      localStorage.setItem('myTcam_settings', JSON.stringify(cfg));
-    } catch (e) { }
+  function moveFocus(root, delta) {
+    var list = focusablesIn(root);
+    if (!list.length) return;
+    var i = list.indexOf(document.activeElement);
+    var next = i < 0 ? 0 : Math.max(0, Math.min(list.length - 1, i + delta));
+    list[next].focus();
+    if (list[next].scrollIntoView) list[next].scrollIntoView({ block: 'nearest' });
   }
 
-  // Views
-  function showView(name) {
-    var views = document.querySelectorAll('.view');
-    for (var i = 0; i < views.length; i++) {
-      views[i].classList.remove('active');
-    }
-    var target = document.getElementById('view-' + name);
-    if (target) target.classList.add('active');
-    state.currentView = name;
-    updateKeyHints();
+  function cycleSelect(sel, delta) {
+    var n = sel.options.length;
+    sel.selectedIndex = (sel.selectedIndex + delta + n) % n;
+    sel.dispatchEvent(new Event('change'));
   }
 
-  // Toast
+  function platformBack() {
+    if (window.webOS && webOS.platformBack) webOS.platformBack();
+    else if (window.PalmSystem && PalmSystem.platformBack) PalmSystem.platformBack();
+  }
+
   var toastTimer;
-  function showToast(msg) {
-    var el = document.getElementById('toast');
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'toast';
-      el.className = 'toast';
-      document.body.appendChild(el);
-    }
+  function toast(msg) {
+    var el = $('toast');
     el.textContent = msg;
     el.classList.add('visible');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove('visible'); }, 3000);
   }
 
-  // Key hints
-  function updateKeyHints() {
-    var existing = document.querySelector('.key-hints');
-    if (existing) existing.remove();
-
-    var hints = [];
-    if (state.currentView === 'live') {
-      hints = [
-        { key: 'OK', label: 'Fullscreen' },
-        { key: 'RED', cls: 'red', label: 'Toolbar' },
-        { key: 'GREEN', cls: 'green', label: 'Grid' },
-        { key: 'YELLOW', cls: 'yellow', label: 'Snapshot' },
-        { key: 'BACK', label: 'Disconnect' }
-      ];
-    } else if (state.currentView === 'single') {
-      hints = [
-        { key: 'RED', cls: 'red', label: 'PTZ' },
-        { key: 'GREEN', cls: 'green', label: 'Snapshot' },
-        { key: 'BLUE', cls: 'blue', label: 'Stream quality' },
-        { key: 'BACK', label: 'Grid view' }
-      ];
-    }
-
-    if (hints.length === 0) return;
-
-    var bar = document.createElement('div');
-    bar.className = 'key-hints';
-    hints.forEach(function (h) {
-      var span = document.createElement('span');
-      span.className = 'key-hint';
-      var keyEl = document.createElement('span');
-      keyEl.className = 'key' + (h.cls ? ' ' + h.cls : '');
-      keyEl.textContent = h.key;
-      span.appendChild(keyEl);
-      span.appendChild(document.createTextNode(' ' + h.label));
-      bar.appendChild(span);
-    });
-    document.body.appendChild(bar);
+  function errorText(err) {
+    if (!err) return 'Unknown error';
+    if (err.status === 401) return 'Login failed: check username and password';
+    if (err.status === 403) return err.message;
+    if (err.status === 0) return 'Cannot reach DVR: ' + err.message;
+    return err.message || 'HTTP ' + err.status;
   }
 
-  // Setup
-  function initSetup() {
-    var saved = loadSettings();
-    if (saved) {
-      document.getElementById('dvr-host').value = saved.host || '';
-      document.getElementById('dvr-port').value = saved.port || '80';
-      document.getElementById('dvr-user').value = saved.user || 'admin';
-      document.getElementById('dvr-pass').value = saved.pass || '';
-      document.getElementById('stream-mode').value = saved.streamMode || 'snapshot';
-      document.getElementById('proxy-url').value = saved.proxyUrl || '';
-      document.getElementById('channel-count').value = saved.channelCount || '4';
-      toggleProxyField();
-    }
+  // ---------- settings ----------
 
-    document.getElementById('stream-mode').addEventListener('change', toggleProxyField);
-    document.getElementById('btn-test').addEventListener('click', testConnection);
-    document.getElementById('btn-connect').addEventListener('click', connect);
+  var SETTINGS_KEY = 'myTcam_settings';
 
-    var firstInput = document.getElementById('dvr-host');
-    if (firstInput) firstInput.focus();
+  function loadSettings() {
+    try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || null; } catch (e) { return null; }
   }
 
-  function toggleProxyField() {
-    var mode = document.getElementById('stream-mode').value;
-    var group = document.getElementById('proxy-group');
-    group.style.display = mode === 'hls' ? 'block' : 'none';
+  function saveSettings(cfg) {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(cfg)); } catch (e) { }
   }
 
-  function getFormConfig() {
+  function formConfig() {
     return {
-      host: document.getElementById('dvr-host').value.trim(),
-      port: document.getElementById('dvr-port').value.trim() || '80',
-      user: document.getElementById('dvr-user').value.trim() || 'admin',
-      pass: document.getElementById('dvr-pass').value,
-      streamMode: document.getElementById('stream-mode').value,
-      proxyUrl: document.getElementById('proxy-url').value.trim(),
-      channelCount: parseInt(document.getElementById('channel-count').value, 10) || 4
+      host: $('dvr-host').value.trim(),
+      port: $('dvr-port').value.trim() || '80',
+      user: $('dvr-user').value.trim(),
+      pass: $('dvr-pass').value,
+      streamMode: $('stream-mode').value,
+      proxyUrl: $('proxy-url').value.trim(),
+      channelCount: parseInt($('channel-count').value, 10) || 4,
+      channelBase: parseInt($('channel-base').value, 10) === 0 ? 0 : 1
     };
   }
 
+  // ---------- views ----------
+
+  function showView(name) {
+    Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) {
+      v.classList.toggle('active', v.id === 'view-' + name);
+    });
+    state.view = name;
+    renderKeyHints();
+  }
+
+  var HINTS = {
+    live: [['OK', '', 'Fullscreen'], ['RED', 'red', 'Menu'], ['GREEN', 'green', 'Layout'],
+      ['YELLOW', 'yellow', 'Snapshot'], ['BLUE', 'blue', 'Playback'], ['BACK', '', 'Settings']],
+    single: [['◀ ▶', '', 'Channel'], ['RED', 'red', 'PTZ'], ['GREEN', 'green', 'Snapshot'],
+      ['BACK', '', 'Grid']],
+    ptz: [['D-pad', '', 'Pan / tilt (hold)'], ['YELLOW', 'yellow', 'Zoom in'], ['BLUE', 'blue', 'Zoom out'],
+      ['1-9', '', 'Preset'], ['RED', 'red', 'Close PTZ']],
+    playback: [['▲ ▼', '', 'Move'], ['OK', '', 'Select / play'], ['BACK', '', 'Live view']]
+  };
+
+  function renderKeyHints() {
+    var bar = $('key-hints');
+    var key = state.view === 'single' && state.ptz ? 'ptz' : state.view;
+    var hints = HINTS[key] || [];
+    bar.innerHTML = '';
+    bar.classList.toggle('hidden', hints.length === 0);
+    hints.forEach(function (h) {
+      var span = document.createElement('span');
+      span.className = 'key-hint';
+      var k = document.createElement('span');
+      k.className = 'key' + (h[1] ? ' ' + h[1] : '');
+      k.textContent = h[0];
+      span.appendChild(k);
+      span.appendChild(document.createTextNode(' ' + h[2]));
+      bar.appendChild(span);
+    });
+  }
+
+  // ---------- setup ----------
+
   function setStatus(msg, type) {
-    var el = document.getElementById('setup-status');
+    var el = $('setup-status');
     el.textContent = msg;
     el.className = 'setup-status' + (type ? ' ' + type : '');
   }
 
-  function testConnection() {
-    var cfg = getFormConfig();
-    if (!cfg.host) { setStatus('Enter DVR IP address', 'error'); return; }
+  function toggleProxyField() {
+    $('proxy-group').style.display = $('stream-mode').value === 'hls' ? 'block' : 'none';
+  }
 
-    setStatus('Testing connection...');
+  function initSetup() {
+    var s = loadSettings();
+    if (s) {
+      $('dvr-host').value = s.host || '';
+      $('dvr-port').value = s.port || '80';
+      $('dvr-user').value = s.user || '';
+      $('dvr-pass').value = s.pass || '';
+      $('stream-mode').value = s.streamMode || 'snapshot';
+      $('proxy-url').value = s.proxyUrl || '';
+      $('channel-count').value = String(s.channelCount || 4);
+      $('channel-base').value = String(s.channelBase === 0 ? 0 : 1);
+    }
+    toggleProxyField();
+    $('stream-mode').addEventListener('change', toggleProxyField);
+    $('btn-test').addEventListener('click', testConnection);
+    $('btn-connect').addEventListener('click', connect);
+    $('btn-forget').addEventListener('click', forgetDvr);
+    $('dvr-host').focus();
+  }
+
+  function forgetDvr() {
+    try { localStorage.removeItem(SETTINGS_KEY); } catch (e) { }
+    ['dvr-host', 'dvr-user', 'dvr-pass', 'proxy-url'].forEach(function (id) { $(id).value = ''; });
+    setStatus('Saved DVR details removed from this TV', 'success');
+  }
+
+  function validate(cfg) {
+    if (!cfg.host) return 'Enter the DVR IP address';
+    if (!cfg.user) return 'Enter the DVR username';
+    if (/["\\]/.test(cfg.user)) return 'Username cannot contain quotes or backslashes';
+    return null;
+  }
+
+  function applyConfig(cfg) {
     DahuaAPI.init(cfg);
-    DahuaAPI.testConnection().then(function (res) {
-      var info = res.info;
-      var msg = 'Connected! ' + (info.deviceType || info.type || 'DVR');
-      if (info.serialNumber || info.sn) msg += ' — SN: ' + (info.serialNumber || info.sn).substring(0, 8) + '...';
-      setStatus(msg, 'success');
+    StreamManager.init({ mode: cfg.streamMode, proxyUrl: cfg.proxyUrl });
+    state.channelCount = cfg.channelCount;
+  }
+
+  function describeDevice(info) {
+    var parts = [info.deviceType || 'DVR'];
+    if (info.hardwareVersion) parts.push('hw ' + info.hardwareVersion);
+    return parts.join(', ');
+  }
+
+  function testConnection() {
+    var cfg = formConfig();
+    var problem = validate(cfg);
+    if (problem) { setStatus(problem, 'error'); return; }
+    setStatus('Testing connection…');
+    applyConfig(cfg);
+    DahuaAPI.testConnection().then(function (info) {
+      setStatus('Connected: ' + describeDevice(info), 'success');
     }).catch(function (err) {
-      if (err.status === 401) {
-        setStatus('Authentication failed — check username/password', 'error');
-      } else if (err.status === 0) {
-        setStatus('Cannot reach DVR — check IP address and network', 'error');
-      } else {
-        setStatus('Error: ' + (err.message || 'Unknown'), 'error');
-      }
+      setStatus(errorText(err), 'error');
     });
   }
 
   function connect() {
-    var cfg = getFormConfig();
-    if (!cfg.host) { setStatus('Enter DVR IP address', 'error'); return; }
-
-    saveSettings(cfg);
-    DahuaAPI.init(cfg);
-    StreamManager.init({ mode: cfg.streamMode, proxyUrl: cfg.proxyUrl });
-    state.channelCount = cfg.channelCount;
-
-    setStatus('Connecting...');
+    var cfg = formConfig();
+    var problem = validate(cfg);
+    if (problem) { setStatus(problem, 'error'); return; }
+    applyConfig(cfg);
+    setStatus('Connecting…');
     DahuaAPI.testConnection().then(function () {
+      saveSettings(cfg);
       setStatus('');
-      showLiveView();
+      showLive();
     }).catch(function (err) {
-      if (err.status === 401) {
-        setStatus('Authentication failed', 'error');
-      } else {
-        // Try to proceed anyway — snapshot mode may work
-        showToast('Warning: could not verify connection');
-        showLiveView();
-      }
+      if (err.status === 401) { setStatus(errorText(err), 'error'); return; }
+      setStatus('');
+      toast('Could not verify the DVR. Showing cameras anyway.');
+      showLive();
     });
   }
 
-  // Live Grid View
-  function showLiveView() {
+  // ---------- live grid ----------
+
+  function showLive() {
+    closeToolbar();
     showView('live');
     buildGrid();
   }
 
   function buildGrid() {
-    var grid = document.getElementById('camera-grid');
+    StreamManager.stopAll();
+    var grid = $('camera-grid');
     grid.innerHTML = '';
-    grid.className = 'camera-grid grid-' + state.gridLayout;
-
-    var cols = state.gridLayout === '2x2' ? 2 : state.gridLayout === '3x3' ? 3 : 4;
+    grid.className = 'camera-grid grid-' + state.grid;
+    var cols = GRID_COLS[state.grid];
     var total = cols * cols;
-    var showing = Math.min(total, state.channelCount);
+    var interval = cols >= 4 ? 4000 : cols === 3 ? 3000 : 2000;
 
     for (var i = 0; i < total; i++) {
       var cell = document.createElement('div');
       cell.className = 'camera-cell';
       cell.dataset.index = i;
-      cell.tabIndex = 0;
-
-      if (i < showing) {
-        var ch = i + 1;
+      var ch = i + 1;
+      if (ch <= state.channelCount) {
         var label = document.createElement('div');
         label.className = 'cell-label';
         label.textContent = 'CH ' + ch;
         cell.appendChild(label);
-
-        StreamManager.createStreamElement(ch, cell);
+        StreamManager.play(ch, cell, { subtype: 1, snapshotIntervalMs: interval });
+        cell.addEventListener('click', openSingle.bind(null, ch));
       } else {
-        var offline = document.createElement('div');
-        offline.className = 'cell-offline';
-        offline.textContent = 'No channel';
-        cell.appendChild(offline);
+        var empty = document.createElement('div');
+        empty.className = 'cell-offline';
+        empty.textContent = 'No channel';
+        cell.appendChild(empty);
       }
-
-      cell.addEventListener('click', (function (idx) {
-        return function () { openSingleView(idx + 1); };
-      })(i));
-
       grid.appendChild(cell);
     }
-
-    state.selectedCell = 0;
-    highlightCell(0);
-    startOsdClock();
+    selectCell(Math.min(state.selected, Math.min(total, state.channelCount) - 1));
   }
 
-  function highlightCell(index) {
-    var cells = document.querySelectorAll('.camera-cell');
-    for (var i = 0; i < cells.length; i++) {
-      cells[i].classList.toggle('selected', i === index);
-    }
-    state.selectedCell = index;
-    var osd = document.getElementById('osd-info');
-    osd.textContent = 'CH ' + (index + 1) + ' — ' + state.gridLayout + ' grid';
+  function selectCell(index) {
+    Array.prototype.forEach.call(document.querySelectorAll('.camera-cell'), function (c, i) {
+      c.classList.toggle('selected', i === index);
+    });
+    state.selected = index;
+    $('osd-info').textContent = 'CH ' + (index + 1) + '  ·  ' + state.grid;
   }
 
-  function changeGrid(layout) {
-    StreamManager.stopAll();
-    state.gridLayout = layout;
-    buildGrid();
-    showToast(layout + ' grid');
+  function moveSelection(dx, dy) {
+    var cols = GRID_COLS[state.grid];
+    var last = Math.min(cols * cols, state.channelCount) - 1;
+    var row = Math.floor(state.selected / cols);
+    var col = state.selected % cols;
+    var next = Math.max(0, Math.min(cols - 1, col + dx)) + Math.max(0, row + dy) * cols;
+    if (next <= last) selectCell(next);
   }
 
   function cycleGrid() {
-    var next = { '2x2': '3x3', '3x3': '4x4', '4x4': '2x2' };
-    changeGrid(next[state.gridLayout] || '2x2');
+    var order = ['2x2', '3x3', '4x4'];
+    setGrid(order[(order.indexOf(state.grid) + 1) % order.length]);
   }
 
-  // Single Camera View
-  function openSingleView(channel) {
-    if (channel > state.channelCount) return;
-    StreamManager.stopAll();
-    state.singleChannel = channel;
-    showView('single');
-
-    var container = document.getElementById('single-container');
-    container.innerHTML = '';
-    StreamManager.upgradeToMainStream(channel, container);
-
-    var osd = document.getElementById('single-osd-ch');
-    osd.textContent = 'CH ' + channel + ' — Main stream';
-  }
-
-  function closeSingleView() {
-    StreamManager.stopAll();
-    state.singleChannel = null;
-    state.ptzVisible = false;
-    showView('live');
+  function setGrid(layout) {
+    state.grid = layout;
     buildGrid();
+    toast('Layout ' + layout);
   }
 
-  // PTZ
-  function togglePTZ() {
-    var overlay = document.getElementById('ptz-overlay');
-    state.ptzVisible = !state.ptzVisible;
-    overlay.classList.toggle('hidden', !state.ptzVisible);
-    if (state.ptzVisible) {
-      showToast('PTZ controls — use D-pad');
-    }
+  function openToolbar() {
+    state.toolbar = true;
+    $('live-toolbar').classList.remove('hidden');
+    $('live-toolbar').querySelector('.tool-btn').focus();
   }
 
-  function handlePTZ(direction) {
-    if (!state.singleChannel) return;
-    var ch = state.singleChannel;
-
-    if (direction === 'stop') {
-      if (state.ptzActive) {
-        DahuaAPI.ptzStop(ch, state.ptzActive);
-        state.ptzActive = null;
-      }
-      return;
-    }
-
-    if (state.ptzActive) {
-      DahuaAPI.ptzStop(ch, state.ptzActive);
-    }
-    DahuaAPI.ptzStart(ch, direction);
-    state.ptzActive = direction;
-
-    // Auto-stop after 2 seconds
-    setTimeout(function () {
-      if (state.ptzActive === direction) {
-        DahuaAPI.ptzStop(ch, direction);
-        state.ptzActive = null;
-      }
-    }, 2000);
+  function closeToolbar() {
+    state.toolbar = false;
+    $('live-toolbar').classList.add('hidden');
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   }
 
-  // Snapshot capture
-  function captureSnapshot() {
-    var ch = state.singleChannel || (state.selectedCell + 1);
-    showToast('Capturing snapshot CH ' + ch + '...');
-    DahuaAPI.getSnapshot(ch).then(function (res) {
-      var url = URL.createObjectURL(res.data);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = 'snapshot_ch' + ch + '_' + new Date().toISOString().replace(/[:.]/g, '-') + '.jpg';
-      a.click();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
-      showToast('Snapshot saved');
-    }).catch(function () {
-      showToast('Snapshot failed');
+  function runToolbarAction(action) {
+    closeToolbar();
+    if (action.indexOf('grid-') === 0) setGrid(action.substring(5));
+    else if (action === 'snapshot') captureSnapshot();
+    else if (action === 'playback') showPlayback();
+    else if (action === 'settings') showSetup();
+  }
+
+  function showSetup() {
+    StreamManager.stopAll();
+    stopPtz();
+    showView('setup');
+    $('btn-connect').focus();
+  }
+
+  // ---------- single camera ----------
+
+  function openSingle(channel) {
+    if (channel < 1 || channel > state.channelCount) return;
+    StreamManager.stopAll();
+    stopPtz();
+    state.single = channel;
+    showView('single');
+    var container = $('single-container');
+    container.innerHTML = '';
+    StreamManager.play(channel, container, { subtype: 0, snapshotIntervalMs: 1000 });
+    $('single-osd-ch').textContent = 'CH ' + channel + '  ·  main stream';
+    if (state.ptz) loadPresets();
+  }
+
+  function closeSingle() {
+    stopPtz();
+    setPtzVisible(false);
+    state.selected = state.single - 1;
+    state.single = null;
+    showLive();
+  }
+
+  // ---------- PTZ ----------
+
+  function setPtzVisible(on) {
+    state.ptz = on;
+    $('ptz-overlay').classList.toggle('hidden', !on);
+    renderKeyHints();
+    if (on) loadPresets();
+  }
+
+  function loadPresets() {
+    var box = $('ptz-presets');
+    box.textContent = '';
+    DahuaAPI.ptzGetPresets(state.single).then(function (presets) {
+      presets.slice(0, 9).forEach(function (p, i) {
+        var b = document.createElement('span');
+        b.className = 'preset-chip';
+        b.textContent = (i + 1) + ' ' + (p.Name || 'Preset ' + p.Index);
+        b.dataset.preset = p.Index;
+        box.appendChild(b);
+      });
+      if (!presets.length) box.textContent = 'No presets';
+    }).catch(function () { box.textContent = 'PTZ not available'; });
+  }
+
+  function startPtz(code) {
+    if (!state.single) return;
+    if (state.ptzMoving === code) { armPtzSafety(); return; }
+    stopPtz();
+    state.ptzMoving = code;
+    highlightPtz(code);
+    DahuaAPI.ptzStart(state.single, code).catch(function (err) { toast('PTZ: ' + errorText(err)); stopPtz(); });
+    armPtzSafety();
+  }
+
+  // Key-repeat refreshes this; if keyup is ever missed the camera still stops.
+  function armPtzSafety() {
+    clearTimeout(state.ptzSafety);
+    state.ptzSafety = setTimeout(stopPtz, 1500);
+  }
+
+  function stopPtz() {
+    clearTimeout(state.ptzSafety);
+    if (state.ptzMoving && state.single) DahuaAPI.ptzStop(state.single, state.ptzMoving).catch(function () {});
+    state.ptzMoving = null;
+    highlightPtz(null);
+  }
+
+  function highlightPtz(code) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-ptz]'), function (b) {
+      b.classList.toggle('active', b.dataset.ptz === code);
     });
   }
 
-  // Playback
-  function showPlaybackView() {
+  function gotoPreset(n) {
+    var chip = $('ptz-presets').querySelectorAll('.preset-chip')[n - 1];
+    var index = chip ? chip.dataset.preset : n;
+    DahuaAPI.ptzGotoPreset(state.single, index).then(function () {
+      toast('Preset ' + n);
+    }).catch(function (err) { toast('Preset: ' + errorText(err)); });
+  }
+
+  // ---------- snapshot ----------
+
+  function captureSnapshot() {
+    var ch = state.single || state.selected + 1;
+    toast('Capturing CH ' + ch + '…');
+    DahuaAPI.getSnapshot(ch).then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var img = $('snapshot-img');
+      if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl);
+      img.dataset.objectUrl = url;
+      img.src = url;
+      $('snapshot-caption').textContent = 'CH ' + ch + '  ·  ' + new Date().toLocaleString();
+      $('snapshot-preview').classList.remove('hidden');
+      clearTimeout(captureSnapshot.timer);
+      captureSnapshot.timer = setTimeout(hideSnapshot, 5000);
+    }).catch(function (err) { toast('Snapshot failed: ' + errorText(err)); });
+  }
+
+  function hideSnapshot() {
+    $('snapshot-preview').classList.add('hidden');
+  }
+
+  // ---------- playback ----------
+
+  function showPlayback() {
+    StreamManager.stopAll();
     showView('playback');
-    var select = document.getElementById('pb-channel');
-    select.innerHTML = '';
+    var sel = $('pb-channel');
+    sel.innerHTML = '';
     for (var i = 1; i <= state.channelCount; i++) {
       var opt = document.createElement('option');
       opt.value = i;
       opt.textContent = 'CH ' + i;
-      select.appendChild(opt);
+      sel.appendChild(opt);
     }
-    var today = new Date().toISOString().split('T')[0];
-    document.getElementById('pb-date').value = today;
-
-    document.getElementById('btn-search-rec').onclick = searchRecordings;
-    document.getElementById('btn-play-rec').onclick = playSelectedRecording;
+    sel.value = String(state.selected + 1);
+    if (!$('pb-date').value) $('pb-date').value = new Date().toISOString().split('T')[0];
+    $('pb-channel').focus();
   }
 
   function searchRecordings() {
-    var ch = parseInt(document.getElementById('pb-channel').value, 10);
-    var date = document.getElementById('pb-date').value;
-    var start = document.getElementById('pb-start').value;
-    var end = document.getElementById('pb-end').value;
-    if (!date) { showToast('Select a date'); return; }
+    var ch = parseInt($('pb-channel').value, 10);
+    var date = $('pb-date').value;
+    if (!date) { toast('Pick a date'); return; }
+    var start = date + ' ' + ($('pb-start').value || '00:00') + ':00';
+    var end = date + ' ' + ($('pb-end').value || '23:59') + ':59';
+    var list = $('recording-list');
+    list.textContent = 'Searching…';
+    state.recording = null;
 
-    var startTime = date + ' ' + (start || '00:00') + ':00';
-    var endTime = date + ' ' + (end || '23:59') + ':59';
-
-    showToast('Searching recordings...');
-    DahuaAPI.findRecordings(ch, startTime, endTime).then(function (items) {
-      var list = document.getElementById('recording-list');
+    DahuaAPI.findRecordings(ch, start, end).then(function (items) {
       list.innerHTML = '';
-      if (items.length === 0) {
-        list.textContent = 'No recordings found';
-        return;
-      }
-      showToast(items.length + ' recordings found');
-      items.forEach(function (item, idx) {
+      if (!items.length) { list.textContent = 'No recordings in this range'; return; }
+      items.forEach(function (item) {
         var div = document.createElement('div');
         div.className = 'rec-item focusable';
         div.tabIndex = 0;
-        div.dataset.index = idx;
-        div.dataset.start = item.StartTime || '';
-        div.dataset.end = item.EndTime || '';
-        div.dataset.channel = ch;
-        div.innerHTML = '<div class="rec-time">' + (item.StartTime || '?') + '</div>' +
-          '<div class="rec-duration">' + (item.Duration || '') + 's — ' + (item.Type || '') + '</div>';
-        div.addEventListener('click', function () { selectRecording(div); });
+        var t = document.createElement('div');
+        t.className = 'rec-time';
+        t.textContent = (item.StartTime || '?') + ' → ' + ((item.EndTime || '').split(' ')[1] || '?');
+        var d = document.createElement('div');
+        d.className = 'rec-duration';
+        d.textContent = [item.Duration ? item.Duration + ' s' : '', item.Flags || item.Type || ''].filter(Boolean).join('  ·  ');
+        div.appendChild(t);
+        div.appendChild(d);
+        div.addEventListener('click', function () { playRecording(div, ch, item); });
         list.appendChild(div);
       });
+      list.querySelector('.rec-item').focus();
     }).catch(function (err) {
-      showToast('Search failed: ' + (err.message || 'error'));
+      list.textContent = 'Search failed: ' + errorText(err);
     });
   }
 
-  var selectedRecording = null;
-  function selectRecording(el) {
-    var items = document.querySelectorAll('.rec-item');
-    for (var i = 0; i < items.length; i++) items[i].classList.remove('selected');
-    el.classList.add('selected');
-    selectedRecording = {
-      channel: parseInt(el.dataset.channel, 10),
-      start: el.dataset.start,
-      end: el.dataset.end
-    };
+  function playRecording(el, ch, item) {
+    Array.prototype.forEach.call(document.querySelectorAll('.rec-item'), function (r) {
+      r.classList.toggle('selected', r === el);
+    });
+    state.recording = { channel: ch, start: item.StartTime, end: item.EndTime };
+    var player = $('playback-player');
+    StreamManager.stopAll();
+    player.innerHTML = '';
+    var source = DahuaAPI.rtspPlaybackUrl(ch, item.StartTime, item.EndTime);
+    StreamManager.preparePlayback('dvr_playback', source).then(function (name) {
+      StreamManager.play(ch, player, { streamName: name });
+      toast('Playing CH ' + ch + ' from ' + item.StartTime);
+    }).catch(function (err) {
+      player.innerHTML = '<div class="cell-offline"></div>';
+      player.firstChild.textContent = errorText(err);
+    });
   }
 
-  function playSelectedRecording() {
-    if (!selectedRecording) { showToast('Select a recording first'); return; }
-    var r = selectedRecording;
+  // ---------- remote control ----------
 
-    if (StreamManager.getMode() === 'hls' || StreamManager.getMode() === 'mjpeg') {
-      // For HLS/MJPEG: show RTSP playback URL for user to configure in proxy
-      var rtsp = DahuaAPI.rtspPlaybackUrl(r.channel, r.start, r.end);
-      showToast('Playback RTSP: ' + rtsp);
-    } else {
-      showToast('Playback requires HLS proxy — set stream mode to HLS');
-    }
-  }
+  function onKeyDown(e) {
+    var code = DESKTOP_ALIASES[e.keyCode] && !(e.keyCode === 8 && isTextField(e.target)) ? DESKTOP_ALIASES[e.keyCode] : e.keyCode;
 
-  // OSD clock
-  var osdClockTimer;
-  function startOsdClock() {
-    clearInterval(osdClockTimer);
-    osdClockTimer = setInterval(function () {
-      var now = new Date();
-      var timeStr = now.toLocaleTimeString();
-      var el = document.getElementById('osd-time') || document.getElementById('single-osd-time');
-      if (el) el.textContent = timeStr;
-    }, 1000);
-  }
-
-  // Keyboard / Remote Control
-  function handleKeyDown(e) {
-    var code = e.keyCode;
-
-    // Setup view: let inputs handle keys normally
-    if (state.currentView === 'setup') {
-      if (code === KEY.BACK) {
-        // webOS.platformBack() if available
-        if (typeof webOS !== 'undefined' && webOS.platformBack) webOS.platformBack();
-      }
+    if (!$('snapshot-preview').classList.contains('hidden') && (code === KEY.BACK || code === KEY.ENTER)) {
+      hideSnapshot();
+      e.preventDefault();
       return;
     }
 
-    e.preventDefault();
+    var handled = state.view === 'setup' ? setupKeys(code, e.target)
+      : state.view === 'live' ? liveKeys(code)
+        : state.view === 'single' ? singleKeys(code)
+          : state.view === 'playback' ? playbackKeys(code, e.target)
+            : false;
+    if (handled) e.preventDefault();
+  }
 
-    if (state.currentView === 'live') {
-      handleLiveKeys(code);
-    } else if (state.currentView === 'single') {
-      handleSingleKeys(code);
-    } else if (state.currentView === 'playback') {
-      handlePlaybackKeys(code);
+  function onKeyUp(e) {
+    if (state.view === 'single' && state.ptz && state.ptzMoving) {
+      if ([KEY.UP, KEY.DOWN, KEY.LEFT, KEY.RIGHT, KEY.YELLOW, KEY.BLUE, 114, 115].indexOf(e.keyCode) !== -1) stopPtz();
     }
   }
 
-  function handleLiveKeys(code) {
-    var cols = state.gridLayout === '2x2' ? 2 : state.gridLayout === '3x3' ? 3 : 4;
-    var total = cols * cols;
+  function isTextField(el) {
+    return el && el.tagName === 'INPUT' && el.type !== 'button';
+  }
 
-    if (state.toolbarVisible) {
-      // Toolbar navigation
-      if (code === KEY.RED || code === KEY.BACK) {
-        toggleToolbar();
-        return;
-      }
-      return; // Let toolbar buttons handle their own focus
+  // Shared 5-way handling for form-style screens. Returns true if the key was consumed.
+  function formKeys(code, target, root) {
+    if (code === KEY.UP || code === KEY.DOWN) {
+      moveFocus(root, code === KEY.UP ? -1 : 1);
+      return true;
     }
+    if ((code === KEY.LEFT || code === KEY.RIGHT) && target.tagName === 'SELECT') {
+      cycleSelect(target, code === KEY.LEFT ? -1 : 1);
+      return true;
+    }
+    if ((code === KEY.LEFT || code === KEY.RIGHT) && target.tagName === 'BUTTON') {
+      moveFocus(root, code === KEY.LEFT ? -1 : 1);
+      return true;
+    }
+    if (code === KEY.ENTER && target.classList && target.classList.contains('rec-item')) {
+      target.click();
+      return true;
+    }
+    return false;
+  }
 
+  function setupKeys(code, target) {
+    if (code === KEY.BACK) { platformBack(); return true; }
+    if (code === KEY.ENTER && isTextField(target)) { moveFocus($('view-setup'), 1); return true; }
+    return formKeys(code, target, $('view-setup'));
+  }
+
+  function liveKeys(code) {
+    if (state.toolbar) {
+      if (code === KEY.LEFT || code === KEY.RIGHT) { moveFocus($('live-toolbar'), code === KEY.LEFT ? -1 : 1); return true; }
+      if (code === KEY.ENTER) { runToolbarAction(document.activeElement.dataset.action || ''); return true; }
+      if (code === KEY.RED || code === KEY.BACK || code === KEY.DOWN) { closeToolbar(); return true; }
+      return true;
+    }
     switch (code) {
-      case KEY.LEFT:
-        highlightCell(Math.max(0, state.selectedCell - 1));
-        break;
-      case KEY.RIGHT:
-        highlightCell(Math.min(total - 1, state.selectedCell + 1));
-        break;
-      case KEY.UP:
-        highlightCell(Math.max(0, state.selectedCell - cols));
-        break;
-      case KEY.DOWN:
-        highlightCell(Math.min(total - 1, state.selectedCell + cols));
-        break;
-      case KEY.ENTER:
-        openSingleView(state.selectedCell + 1);
-        break;
-      case KEY.RED:
-        toggleToolbar();
-        break;
-      case KEY.GREEN:
-        cycleGrid();
-        break;
-      case KEY.YELLOW:
-        captureSnapshot();
-        break;
-      case KEY.BLUE:
-        showPlaybackView();
-        break;
-      case KEY.BACK:
-        StreamManager.stopAll();
-        showView('setup');
-        break;
+      case KEY.LEFT: moveSelection(-1, 0); return true;
+      case KEY.RIGHT: moveSelection(1, 0); return true;
+      case KEY.UP: moveSelection(0, -1); return true;
+      case KEY.DOWN: moveSelection(0, 1); return true;
+      case KEY.ENTER: openSingle(state.selected + 1); return true;
+      case KEY.RED: openToolbar(); return true;
+      case KEY.GREEN: cycleGrid(); return true;
+      case KEY.YELLOW: captureSnapshot(); return true;
+      case KEY.BLUE: showPlayback(); return true;
+      case KEY.BACK: showSetup(); return true;
     }
+    return false;
   }
 
-  function handleSingleKeys(code) {
-    if (state.ptzVisible) {
-      switch (code) {
-        case KEY.UP: handlePTZ('Up'); return;
-        case KEY.DOWN: handlePTZ('Down'); return;
-        case KEY.LEFT: handlePTZ('Left'); return;
-        case KEY.RIGHT: handlePTZ('Right'); return;
-        case KEY.ENTER: handlePTZ('stop'); return;
-      }
+  function singleKeys(code) {
+    if (state.ptz) {
+      var dir = { 38: 'Up', 40: 'Down', 37: 'Left', 39: 'Right' }[code] ||
+        (code === KEY.YELLOW ? 'ZoomTele' : code === KEY.BLUE ? 'ZoomWide' : null);
+      if (dir) { startPtz(dir); return true; }
+      if (code >= 49 && code <= 57) { gotoPreset(code - 48); return true; }
+      if (code === KEY.ENTER) { stopPtz(); return true; }
+      if (code === KEY.RED || code === KEY.BACK) { stopPtz(); setPtzVisible(false); return true; }
     }
-
     switch (code) {
-      case KEY.LEFT:
-        if (state.singleChannel > 1) openSingleView(state.singleChannel - 1);
-        break;
-      case KEY.RIGHT:
-        if (state.singleChannel < state.channelCount) openSingleView(state.singleChannel + 1);
-        break;
-      case KEY.RED:
-        togglePTZ();
-        break;
-      case KEY.GREEN:
-        captureSnapshot();
-        break;
-      case KEY.YELLOW:
-        // Zoom in (PTZ)
-        handlePTZ('ZoomTele');
-        break;
-      case KEY.BLUE:
-        // Zoom out
-        handlePTZ('ZoomWide');
-        break;
-      case KEY.BACK:
-        closeSingleView();
-        break;
+      case KEY.LEFT: openSingle(state.single - 1); return true;
+      case KEY.RIGHT: openSingle(state.single + 1); return true;
+      case KEY.RED: setPtzVisible(true); return true;
+      case KEY.GREEN: captureSnapshot(); return true;
+      case KEY.BACK: closeSingle(); return true;
     }
+    return false;
   }
 
-  function handlePlaybackKeys(code) {
-    switch (code) {
-      case KEY.BACK:
-        StreamManager.stopAll();
-        showLiveView();
-        break;
+  function playbackKeys(code, target) {
+    if (code === KEY.BACK) {
+      StreamManager.stopAll();
+      StreamManager.endPlayback();
+      $('playback-player').innerHTML = '';
+      showLive();
+      return true;
     }
+    return formKeys(code, target, $('view-playback'));
   }
 
-  function toggleToolbar() {
-    state.toolbarVisible = !state.toolbarVisible;
-    var toolbar = document.getElementById('live-toolbar');
-    toolbar.classList.toggle('hidden', !state.toolbarVisible);
-    if (state.toolbarVisible) {
-      toolbar.querySelector('.tool-btn').focus();
+  // ---------- init ----------
+
+  function startClock() {
+    function tick() {
+      var t = new Date().toLocaleTimeString();
+      $('osd-time').textContent = t;
+      $('single-osd-time').textContent = t;
     }
+    tick();
+    setInterval(tick, 1000);
   }
 
-  // Toolbar actions
-  function initToolbar() {
-    document.querySelectorAll('.tool-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var action = this.dataset.action;
-        switch (action) {
-          case 'grid-2x2': changeGrid('2x2'); break;
-          case 'grid-3x3': changeGrid('3x3'); break;
-          case 'grid-4x4': changeGrid('4x4'); break;
-          case 'snapshot': captureSnapshot(); break;
-          case 'playback': showPlaybackView(); break;
-          case 'settings':
-            StreamManager.stopAll();
-            showView('setup');
-            break;
-        }
-        toggleToolbar();
-      });
-    });
-  }
-
-  // PTZ button handlers
-  function initPTZ() {
-    document.querySelectorAll('[data-ptz]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        handlePTZ(this.dataset.ptz);
-      });
-    });
-  }
-
-  // Init
   function init() {
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keyup', onKeyUp);
+    Array.prototype.forEach.call(document.querySelectorAll('.tool-btn'), function (b) {
+      b.addEventListener('click', function () { runToolbarAction(b.dataset.action); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-ptz]'), function (b) {
+      b.addEventListener('mousedown', function () { b.dataset.ptz === 'stop' ? stopPtz() : startPtz(b.dataset.ptz); });
+      b.addEventListener('mouseup', stopPtz);
+      b.addEventListener('mouseleave', function () { if (state.ptzMoving === b.dataset.ptz) stopPtz(); });
+    });
+    $('btn-search-rec').addEventListener('click', searchRecordings);
+    $('snapshot-preview').addEventListener('click', hideSnapshot);
     initSetup();
-    initToolbar();
-    initPTZ();
-    startOsdClock();
-
-    // Auto-connect if settings exist
-    var saved = loadSettings();
-    if (saved && saved.host) {
-      setStatus('Press Connect to continue, or update settings');
-    }
+    startClock();
+    renderKeyHints();
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();

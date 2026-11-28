@@ -72,8 +72,8 @@ var MD5 = (function () {
   function binl2hex(binarray) {
     var hexTab = '0123456789abcdef', str = '';
     for (var i = 0; i < binarray.length * 32; i += 8) {
-      str += hexTab.charAt((binarray[i >> 5] >>> (i % 32)) & 0xf) +
-             hexTab.charAt((binarray[i >> 5] >>> (i % 32 + 4)) & 0xf);
+      str += hexTab.charAt((binarray[i >> 5] >>> (i % 32 + 4)) & 0xf) +
+             hexTab.charAt((binarray[i >> 5] >>> (i % 32)) & 0xf);
     }
     return str;
   }
@@ -87,6 +87,7 @@ var MD5 = (function () {
   }
 
   return function (str) {
+    str = unescape(encodeURIComponent(str));
     return binl2hex(binlMD5(str2binl(str), str.length * 8));
   };
 })();

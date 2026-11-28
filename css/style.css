@@ -396,6 +396,43 @@ html, body {
   font-size: 14px;
 }
 
+/* Layout additions */
+.form-row { display: flex; gap: 16px; }
+.form-row .form-group { flex: 0 0 auto; }
+.form-row .form-group.grow { flex: 1; }
+.form-row .form-group.port { width: 160px; }
+.setup-container { width: 900px; }
+.setup-hint { margin-top: 20px; font-size: 16px; color: var(--text-dim); text-align: center; }
+.panel-title { font-size: 28px; margin-bottom: 16px; }
+.osd-top { top: 0; bottom: auto; background: linear-gradient(rgba(0,0,0,0.75), transparent); }
+.toolbar { top: 56px; }
+.camera-cell .cell-status { color: #ffb4a9; font-size: 18px; }
+.camera-cell .cell-label { top: auto; bottom: 10px; font-size: 18px; }
+.ptz-btn.active { border-color: var(--accent); background: var(--accent); color: #fff; }
+.preset-chip {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(20, 20, 20, 0.85);
+  border: 1px solid var(--border);
+  font-size: 15px;
+}
+.playback-player { position: relative; display: flex; }
+.playback-player .cell-offline { padding: 40px; text-align: center; }
+
+.snapshot-preview {
+  position: absolute;
+  inset: 120px 360px;
+  background: #000;
+  border: 3px solid var(--accent);
+  border-radius: 12px;
+  overflow: hidden;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+}
+.snapshot-preview img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+.snapshot-caption { padding: 12px 20px; font-size: 20px; background: var(--surface); }
+
 /* Utility */
 .hidden { display: none !important; }
 
