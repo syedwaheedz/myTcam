@@ -144,6 +144,10 @@ Session.prototype._accept = function (p) {
 
 Session.prototype._deliver = function (body) {
   var type = body[0];
+  if (this.trace && body.length) {
+    var names = { 0x10: 'payload', 0x11: 'bind', 0x12: 'status', 0x13: 'heartbeat' };
+    if (type !== 0x13) this.trace('<- body ' + (names[type] || ('0x' + type.toString(16))) + ' len ' + body.length);
+  }
   if (body.length === 4 && body.equals(SYNC)) { this.emit('sync'); return; }
   if (type === 0x10 && body.length >= 12) {
     var len = body.readUInt32BE(0) & 0xffff;
@@ -167,6 +171,10 @@ Session.prototype._deliver = function (body) {
 
 Session.prototype._tick = function () {
   var now = Date.now();
+  if (this.trace && (!this._lastStat || now - this._lastStat > 3000)) {
+    this._lastStat = now;
+    if (this.unacked.length || this.inflight) this.trace('ptcp sent=' + this.sent + ' recv=' + this.recv + ' inflight=' + this.inflight + ' unacked=' + this.unacked.length);
+  }
   for (var i = 0; i < this.unacked.length; i++) {
     var u = this.unacked[i];
     if (now - u.at >= u.rto) {
@@ -234,6 +242,7 @@ Realm.prototype._status = function (s) {
 };
 Realm.prototype.write = function (buf) {
   if (this.closed) return;
+  this.session.trace && this.session.trace('realm ' + this.id.toString(16) + ' -> ' + buf.length + ' bytes');
   for (var o = 0; o < buf.length; o += MAX_CHUNK) {
     var chunk = buf.slice(o, o + MAX_CHUNK);
     var head = Buffer.alloc(12);

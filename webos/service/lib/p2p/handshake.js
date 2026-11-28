@@ -232,6 +232,7 @@ function connect(opts) {
     }).then(function (r) {
       agent = splitAddr(r.body['body/Agent']);
       var token = r.body['body/Token'];
+      log('relay agent ' + agent.host + ':' + agent.port + ' token ' + token);
       return resolveHost(agent.host).then(function (aip) {
         agent.host = aip;
         return aux.call(aip, agent.port, '/relay/start/' + token, '<body><Client>:0</Client></body>');
@@ -248,7 +249,8 @@ function connect(opts) {
       if (withAuth && devRes['body/Nonce']) dl = ofb(key, devRes['body/Nonce'], Buffer.from(dl, 'base64')).toString('utf8');
       st.devLocal = splitAddr(dl);
       st.devPub = splitAddr(devRes['body/PubAddr']);
-      log('device public ' + devRes['body/PubAddr'] + ' local ' + dl);
+      st.devRelay = devRes['body/Relay'];
+      log('device public ' + devRes['body/PubAddr'] + ' local ' + dl + ' deviceRelay ' + (devRes['body/Relay'] || '-'));
       var auth2 = withAuth ? authXml(opts.user, key, devRes['body/Nonce'] || nonce, salt) : '';
       aux.request(st.mainIp, cloud.port, '/device/' + serial + '/relay-channel', '<body>' + auth2 + '<agentAddr>' + agent.host + ':' + agent.port + '</agentAddr></body>');
       return aux.response(10000, false).catch(function () { return null; }); // "Server Nat Info!" from the agent
@@ -277,6 +279,7 @@ function connect(opts) {
   }
 
   function useRelay(relaySess) {
+    log('using relay via agent ' + relaySess.peer.address + ':' + relaySess.peer.port + ' (device relay ' + (st.devRelay || '-') + ')');
     aux.closeOnCleanup = false;
     relaySess.allowAnyPeer = true;
     relaySess.start();

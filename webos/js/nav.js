@@ -30,12 +30,19 @@
     if (current && current !== el) current.classList.remove('focused');
     current = el;
     el.classList.add('focused');
-    if (el.tagName === 'INPUT' || el.tagName === 'SELECT') {
-      el.focus();
-    } else {
-      if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
+    // Do NOT natively focus inputs on navigation — that pops the on-screen
+    // keyboard every time focus moves. Just highlight; the keyboard opens only
+    // when the user presses OK on the field (see the ENTER handler below).
+    if (document.activeElement && document.activeElement !== document.body &&
+        document.activeElement !== el && document.activeElement.blur) {
+      document.activeElement.blur();
     }
     if (el.scrollIntoView && el.closest('.scrollable')) el.scrollIntoView({ block: 'nearest' });
+  }
+
+  function editField(el) {
+    // Open the on-screen keyboard / picker for this field.
+    if (el && el.focus) { try { el.focus(); } catch (e) { /* ignore */ } }
   }
 
   function first(preferred) {
@@ -88,10 +95,24 @@
 
     if (code === KEY.BACK || code === KEY.ESC || (code === KEY.BACKSPACE && !inText)) {
       e.preventDefault();
+      // If a field is being edited (keyboard open), Back just closes it.
+      if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'SELECT')) {
+        document.activeElement.blur();
+        return;
+      }
       if (handlers.back) handlers.back();
       return;
     }
     var dir = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[code];
+    // A focused scroll panel (e.g. the trace log) scrolls with up/down.
+    if (dir && current && current.hasAttribute('data-scroll')) {
+      if (dir === 'up' || dir === 'down') {
+        var before = current.scrollTop;
+        current.scrollTop += (dir === 'down' ? 1 : -1) * current.clientHeight * 0.8;
+        if (current.scrollTop !== before) { e.preventDefault(); return; }
+        // at an edge: fall through to move focus out of the panel
+      }
+    }
     if (dir) {
       if (inText && (dir === 'left' || dir === 'right')) {
         var pos = current.selectionStart, len = current.value.length;
@@ -110,7 +131,11 @@
       return;
     }
     if (code === KEY.ENTER && current) {
-      if (tag === 'INPUT' || tag === 'SELECT') return; // native behaviour (keyboard / picker)
+      if (tag === 'INPUT' || tag === 'SELECT') {
+        // Open the on-screen keyboard / picker only on OK, not on navigation.
+        if (document.activeElement !== current) { e.preventDefault(); editField(current); }
+        return;
+      }
       e.preventDefault();
       current.click();
     }

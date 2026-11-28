@@ -5,7 +5,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = Nav.KEY;
-  var VERSION = '1.2.2';
+  var VERSION = '1.2.3';
 
   // ---------------- storage ----------------
   var store = {
@@ -204,6 +204,7 @@
       form.serial.value = d && d.serial ? d.serial : '';
       form.cloudServer.value = d && d.cloudServer ? d.cloudServer : '';
       $('#diag').className = 'diag'; $('#diag').textContent = '';
+      var dh = $('#device-help'); if (dh) dh.classList.remove('has-trace');
       form.name.value = d ? d.name : '';
       form.host.value = d ? d.host : '';
       form.httpPort.value = d ? d.httpPort : 80;
@@ -227,8 +228,9 @@
       if (!j.log || !j.log.length) return;
       var box = $('#diag');
       box.className = 'diag show';
-      var lines = j.log.slice(-26);
-      box.textContent = 'Tunnel trace' + (j.via ? ' (' + j.via + ')' : '') + ':\n' + lines.join('\n');
+      var help = $('#device-help'); if (help) help.classList.add('has-trace');
+      box.textContent = 'Tunnel trace' + (j.via ? ' (' + j.via + ')' : '') + ':\n' + j.log.join('\n');
+      box.scrollTop = box.scrollHeight;
     }).catch(function () {});
   }
   function testDevice(v) {
@@ -281,6 +283,7 @@
     var v = formValues();
     var box = $('#diag');
     box.className = 'diag show';
+    var dhelp = $('#device-help'); if (dhelp) dhelp.classList.add('has-trace');
     box.textContent = 'Probing CP Plus / Dahua cloud servers… (about 5 s)';
     var ready = bridge ? Promise.resolve() : connectBridge();
     ready.then(function () { return api('/api/p2pscan?serial=' + encodeURIComponent(v.serial)); }).then(function (j) {

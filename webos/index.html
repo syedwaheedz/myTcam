@@ -54,9 +54,8 @@
           <button type="button" class="btn ghost" data-focus data-back>Cancel</button>
         </div>
         <div id="device-form-status" class="status"></div>
-        <pre id="diag" class="diag"></pre>
       </form>
-      <aside class="help">
+      <aside class="help" id="device-help">
         <div data-for="p2p">
           <h3>InstaOn (experimental)</h3>
           <p>Works from anywhere, like gCMOB: the monitor finds the recorder through the CP Plus cloud using its <b>serial number</b>.</p>
@@ -70,6 +69,7 @@
           <p>Use the same username and password you use in gCMOB or on the recorder screen.</p>
           <p>The monitor and the recorder must be on the same network, or the recorder must be reachable through port forwarding / DDNS.</p>
         </div>
+        <pre id="diag" class="diag" data-focus data-scroll tabindex="0"></pre>
       </aside>
     </div>
   </section>

@@ -45,15 +45,18 @@ with sync_playwright() as p:
     page.keyboard.press('ArrowRight'); page.keyboard.press('Enter'); time.sleep(0.2)
     page.keyboard.press('ArrowDown')
     check(focused(page) == 'name', 'down reaches Name: %s' % focused(page))
-    page.keyboard.type('Shop DVR')
-    page.keyboard.press('ArrowDown'); page.keyboard.type('127.0.0.1')
-    page.keyboard.press('ArrowDown')  # http port
-    page.keyboard.press('Control+A'); page.keyboard.type('8080')
-    page.keyboard.press('ArrowRight')  # number field: right moves to RTSP port
-    page.keyboard.press('Control+A'); page.keyboard.type('8554')
+    # Press OK to open the field (keyboard) before typing, like a real remote.
+    def edit(text, clear=False):
+        page.keyboard.press('Enter')  # focus the highlighted field
+        if clear: page.keyboard.press('Control+A')
+        page.keyboard.type(text)
+    edit('Shop DVR')
+    page.keyboard.press('ArrowDown'); edit('127.0.0.1')
+    page.keyboard.press('ArrowDown'); edit('8080', clear=True)  # http port
+    page.keyboard.press('ArrowRight'); edit('8554', clear=True)  # number field: right moves to RTSP
     page.keyboard.press('ArrowDown')  # password (nearest below RTSP)
     check(focused(page) == 'pass', 'down from RTSP port reaches password: %s' % focused(page))
-    page.keyboard.type('admin123')
+    edit('admin123')
     page.keyboard.press('ArrowDown')
     f = focused(page)
     # move to Save
