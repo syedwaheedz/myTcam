@@ -1,0 +1,9 @@
+{
+  "id": "com.mytcam.hellotv",
+  "version": "1.0.0",
+  "vendor": "myTcam",
+  "type": "web",
+  "main": "index.html",
+  "title": "Hello TV",
+  "icon": "icon.png"
+}

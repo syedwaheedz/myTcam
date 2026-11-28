@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tvshare</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1b1f24; --muted:#5d6670; --line:#dde1e6; --accent:#c4003d; --ok:#1a7f37; --err:#b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111418; --card:#1a1e24; --text:#e8eaed; --muted:#9aa3ad; --line:#2c323a; --accent:#ff4d7a; --ok:#4ac26b; --err:#ff7b72; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:16px; margin:0 0 12px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  select, input, button { font:inherit; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+  input { min-width:0; flex:1 1 140px; }
+  input[type=checkbox] { flex:0 0 auto; width:18px; height:18px; padding:0; accent-color:var(--accent); }
+  button { cursor:pointer; background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.ghost { background:transparent; color:var(--text); border-color:var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  #drop { border:2px dashed var(--line); border-radius:12px; padding:40px 16px; text-align:center; color:var(--muted); cursor:pointer; transition:.15s; }
+  #drop.over { border-color:var(--accent); color:var(--text); background:color-mix(in srgb, var(--accent) 8%, transparent); }
+  #drop strong { color:var(--text); font-size:17px; display:block; margin-bottom:4px; }
+  ul { list-style:none; margin:0; padding:0; }
+  li.app { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
+  li.app:first-child { border-top:0; }
+  li.app code { word-break:break-all; }
+  #log { white-space:pre-wrap; font:13px/1.45 ui-monospace, Menlo, Consolas, monospace; max-height:240px; overflow:auto; margin:0; color:var(--muted); }
+  .ok { color:var(--ok); } .err { color:var(--err); }
+  details summary { cursor:pointer; font-weight:600; }
+  ol { padding-left:20px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>tvshare</h1>
+  <p class="sub">Drop an app here to install it on your LG webOS screen.</p>
+
+  <section class="card">
+    <h2>Screen</h2>
+    <div class="row">
+      <select id="device" aria-label="Device"></select>
+      <button class="ghost" id="refresh">Refresh</button>
+      <button class="ghost" id="extend" title="Reset the 50-hour Developer Mode timer">Extend dev session</button>
+      <button class="ghost" id="remove">Remove</button>
+    </div>
+    <details style="margin-top:14px" id="pairBox">
+      <summary>Pair a new screen</summary>
+      <ol>
+        <li>On the screen, install and open the <b>Developer Mode</b> app from the LG Content Store and sign in with your LG developer account.</li>
+        <li>Turn on <b>Dev Mode Status</b> (the screen restarts), then turn on <b>Key Server</b>.</li>
+        <li>Enter the IP address and the 6-character passphrase the app shows.</li>
+      </ol>
+      <form class="row" id="pairForm">
+        <input id="pName" placeholder="Name (e.g. ultragear)" required>
+        <input id="pHost" placeholder="IP (e.g. 192.168.1.40)" required>
+        <input id="pPass" placeholder="Passphrase" maxlength="6" required>
+        <button type="submit">Pair</button>
+      </form>
+    </details>
+  </section>
+
+  <section class="card">
+    <div id="drop" tabindex="0" role="button">
+      <strong>Drop an .ipk file here</strong>
+      or click to choose one
+    </div>
+    <input type="file" id="file" accept=".ipk" hidden>
+    <label class="row" style="margin-top:10px"><input type="checkbox" id="launch" checked> Launch after installing</label>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Your installed apps</h2><button class="ghost" id="loadApps">Load</button></div>
+    <ul id="apps" style="margin-top:8px"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Activity</h2>
+    <pre id="log">Ready.</pre>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const dev = () => $('device').value;
+
+function log(msg, cls) {
+  const line = document.createElement('div');
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  if (cls) line.className = cls;
+  $('log').prepend(line);
+}
+
+async function api(method, path, body, headers) {
+  const res = await fetch(path, { method, body, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+const post = (path, obj) => api('POST', path, JSON.stringify(obj), { 'Content-Type': 'application/json' });
+
+async function loadDevices() {
+  try {
+    const list = await api('GET', '/api/devices');
+    const sel = $('device');
+    const prev = sel.value;
+    sel.innerHTML = '';
+    for (const d of list) {
+      const o = document.createElement('option');
+      o.value = d.name;
+      o.textContent = `${d.name} (${d.host})${d.isDefault ? ' - default' : ''}`;
+      if (d.name === prev || (!prev && d.isDefault)) o.selected = true;
+      sel.append(o);
+    }
+    if (!list.some((d) => d.name !== 'emulator')) $('pairBox').open = true;
+  } catch (e) { log(e.message, 'err'); }
+}
+
+async function loadApps() {
+  const ul = $('apps');
+  ul.innerHTML = '<li class="app">Loading…</li>';
+  try {
+    const apps = await api('GET', `/api/apps?device=${encodeURIComponent(dev())}`);
+    ul.innerHTML = '';
+    if (!apps.length) ul.innerHTML = '<li class="app">No sideloaded apps yet.</li>';
+    for (const id of apps) {
+      const li = document.createElement('li');
+      li.className = 'app';
+      const code = document.createElement('code'); code.textContent = id;
+      const btns = document.createElement('div'); btns.className = 'row';
+      for (const [label, path] of [['Launch', '/api/launch'], ['Close', '/api/close'], ['Uninstall', '/api/uninstall']]) {
+        const b = document.createElement('button');
+        b.textContent = label; b.className = label === 'Launch' ? '' : 'ghost';
+        b.onclick = async () => {
+          if (label === 'Uninstall' && !confirm(`Uninstall ${id}?`)) return;
+          b.disabled = true;
+          try { await post(path, { device: dev(), appId: id }); log(`${label}: ${id}`, 'ok'); if (label === 'Uninstall') loadApps(); }
+          catch (e) { log(`${label} failed: ${e.message}`, 'err'); }
+          b.disabled = false;
+        };
+        btns.append(b);
+      }
+      li.append(code, btns);
+      ul.append(li);
+    }
+  } catch (e) { ul.innerHTML = ''; log(e.message, 'err'); }
+}
+
+async function installFile(file) {
+  if (!file.name.toLowerCase().endsWith('.ipk')) return log(`${file.name} is not an .ipk file`, 'err');
+  if (!dev()) return log('Pair a screen first', 'err');
+  log(`Sending ${file.name} (${(file.size / 1048576).toFixed(1)} MB) to ${dev()}…`);
+  try {
+    const q = `device=${encodeURIComponent(dev())}&launch=${$('launch').checked ? 1 : 0}`;
+    const r = await api('POST', `/api/install?${q}`, file, { 'X-Filename': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream' });
+    log(`Installed ${r.appId || file.name}${r.launched ? ' and launched it' : ''}`, 'ok');
+    loadApps();
+  } catch (e) { log(`Install failed: ${e.message}`, 'err'); }
+}
+
+const drop = $('drop');
+drop.onclick = () => $('file').click();
+drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') $('file').click(); };
+$('file').onchange = () => { [...$('file').files].forEach(installFile); $('file').value = ''; };
+['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', (e) => [...e.dataTransfer.files].forEach(installFile));
+
+$('refresh').onclick = loadDevices;
+$('loadApps').onclick = loadApps;
+$('device').onchange = () => { $('apps').innerHTML = ''; };
+$('remove').onclick = async () => {
+  if (!dev() || !confirm(`Forget ${dev()}?`)) return;
+  try { await post('/api/devices/remove', { name: dev() }); log(`Removed ${dev()}`, 'ok'); loadDevices(); } catch (e) { log(e.message, 'err'); }
+};
+$('extend').onclick = async () => {
+  log('Extending Developer Mode session…');
+  try { const r = await post('/api/extend', { device: dev() }); log(`Session extended. ${r.result || ''}`, 'ok'); }
+  catch (e) { log(`Extend failed: ${e.message}`, 'err'); }
+};
+$('pairForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = { name: $('pName').value.trim(), host: $('pHost').value.trim(), passphrase: $('pPass').value.trim() };
+  log(`Pairing ${body.name} at ${body.host}…`);
+  try {
+    await post('/api/devices', body);
+    await post('/api/devices/default', { name: body.name });
+    log(`Paired ${body.name}`, 'ok');
+    $('pairBox').open = false;
+    await loadDevices();
+    $('device').value = body.name;
+  } catch (err) { log(`Pairing failed: ${err.message}`, 'err'); }
+};
+
+loadDevices();
+</script>
+</body>
+</html>

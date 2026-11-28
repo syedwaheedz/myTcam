@@ -1,0 +1,19 @@
+{
+  "name": "mytcam",
+  "version": "0.1.0",
+  "description": "Drop-and-install tool for sideloading your own apps onto LG webOS TVs and monitors (Developer Mode).",
+  "license": "MIT",
+  "private": true,
+  "bin": {
+    "tvshare": "bin/tvshare.js"
+  },
+  "scripts": {
+    "start": "node bin/tvshare.js serve"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@webos-tools/cli": "^3.2.1"
+  }
+}

@@ -1,0 +1,10 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Hello TV</title>
+<style>
+  body { margin:0; height:100vh; display:grid; place-items:center; background:#111; color:#fff; font:48px system-ui, sans-serif; }
+  small { display:block; font-size:24px; color:#aaa; margin-top:16px; text-align:center; }
+</style></head>
+<body><div>Hello from tvshare 👋<small id="t"></small></div>
+<script>setInterval(() => { document.getElementById('t').textContent = new Date().toLocaleTimeString(); }, 1000);</script>
+</body></html>
