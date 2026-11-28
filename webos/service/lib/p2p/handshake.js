@@ -358,7 +358,7 @@ var SCAN_PORTS = [8800, 8801, 8802, 8806, 8808, 8888, 8000, 8080, 80, 443, 9800,
 function scan(opts) {
   var log = opts.log || function () {};
   var hosts = opts.hosts || SCAN_HOSTS, ports = opts.ports || SCAN_PORTS;
-  var cloud = CLOUDS.easy4ip;
+  var cloud = CLOUDS.instaon;
   var ep = new Endpoint(cloud, function () {});
   var results = { dns: {}, answers: [] };
   return ep.bind().then(function () {
