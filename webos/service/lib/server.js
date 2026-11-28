@@ -13,7 +13,7 @@ var dahua = require('./dahua');
 var P2PTarget = require('./p2p/target');
 var p2pHandshake = require('./p2p/handshake');
 
-var VERSION = '1.2.3';
+var VERSION = '1.2.4';
 var MAX_BUFFERED = 4 * 1024 * 1024;
 
 var MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };
@@ -132,6 +132,12 @@ function createServer(opts) {
     function route(dev) {
       if (p === '/api/p2plog') {
         return send(res, 200, { ok: true, log: s.p2p ? s.p2p.traceLog : [], via: s.p2p && s.p2p.via });
+      }
+      if (p === '/api/p2pprobe') {
+        if (!s.p2p) return send(res, 400, { ok: false, error: 'not a P2P recorder' });
+        return s.p2p.getDevice().then(function () {
+          return s.p2p.probePorts();
+        }).then(function (r) { send(res, 200, { ok: true, ports: r }); }, function (e) { fail(res, e); });
       }
       if (p === '/api/info') {
         return dev.info().then(function (i) {

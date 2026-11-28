@@ -5,7 +5,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = Nav.KEY;
-  var VERSION = '1.2.3';
+  var VERSION = '1.2.4';
 
   // ---------------- storage ----------------
   var store = {
@@ -222,6 +222,13 @@
     if (v.mode !== 'p2p' && !v.host) return 'Enter the IP address of the recorder';
     return null;
   }
+  function runPortProbe() {
+    if (!tokens.__test) return Promise.resolve();
+    var box = $('#diag'); box.className = 'diag show';
+    var help = $('#device-help'); if (help) help.classList.add('has-trace');
+    box.textContent = 'Testing which DVR ports answer over the tunnel… (up to 40 s)';
+    return api('/api/p2pprobe?token=' + tokens.__test).catch(function () {});
+  }
   function showTunnelLog() {
     if (!tokens.__test) return;
     api('/api/p2plog?token=' + tokens.__test).then(function (j) {
@@ -243,8 +250,8 @@
       if (v.mode === 'p2p') showTunnelLog();
       return j.info;
     }, function (e) {
-      formStatus(e.message || String(e), 'err');
-      if (v.mode === 'p2p') showTunnelLog();
+      formStatus((e.message || String(e)) + (v.mode === 'p2p' ? ' — probing ports…' : ''), 'err');
+      if (v.mode === 'p2p') return runPortProbe().then(showTunnelLog, showTunnelLog).then(function () { throw e; });
       throw e;
     });
   }

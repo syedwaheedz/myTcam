@@ -64,3 +64,53 @@ P2PTarget.prototype.close = function () {
 };
 
 module.exports = P2PTarget;
+
+// Diagnostic: open a realm to each candidate port over the tunnel and send a small
+// protocol-appropriate probe, to see which service the device actually answers on.
+// Dahua devices often expose the private SDK port (37777) over P2P, not HTTP (80).
+var net = require('net');
+P2PTarget.prototype.probePorts = function (ports) {
+  var self = this;
+  if (!this.session || this.session.closed) return Promise.reject(new Error('no tunnel'));
+  ports = ports || [80, 554, 37777, 37778, 8000];
+  var probes = {
+    80: Buffer.from('GET /cgi-bin/magicBox.cgi?action=getSystemInfo HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n'),
+    8000: Buffer.from('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n'),
+    554: Buffer.from('OPTIONS rtsp://127.0.0.1/ RTSP/1.0\r\nCSeq: 1\r\n\r\n'),
+    // Dahua DHIP: 32-byte header (0x20000000, ...) + JSON login request body
+    37777: dhipPacket({ method: 'global.login', params: { userName: self.cfg.user, clientType: 'Web3.0' }, id: 1 }),
+    37778: dhipPacket({ method: 'global.login', params: { userName: self.cfg.user, clientType: 'Web3.0' }, id: 1 })
+  };
+  function dhipPacket(obj) {
+    var body = Buffer.from(JSON.stringify(obj));
+    var h = Buffer.alloc(32);
+    h.writeUInt32LE(0x20000000, 0);
+    h.writeUInt32LE(0, 4);
+    h.writeUInt32LE(body.length, 8);
+    h.writeUInt32LE(0, 12);
+    h.writeUInt32LE(body.length, 16);
+    return Buffer.concat([h, body]);
+  }
+  function one(port) {
+    return new Promise(function (resolve) {
+      var realm = self.session.openRealm(port, 8000);
+      var bytesIn = 0, conn = false, sample = '', done = false;
+      function finish() {
+        if (done) return; done = true;
+        try { realm.end(); } catch (e) {}
+        self.log('port ' + port + ': ' + (conn ? 'CONN' : 'no-conn') + ', ' + bytesIn + ' bytes back' + (sample ? ' [' + sample + ']' : ''));
+        resolve({ port: port, conn: conn, bytes: bytesIn });
+      }
+      realm.on('connect', function () { conn = true; realm.write(probes[port] || Buffer.from('\r\n')); });
+      realm.on('data', function (d) { if (!bytesIn) sample = d.slice(0, 24).toString('latin1').replace(/[^ -~]/g, '.'); bytesIn += d.length; });
+      realm.on('close', function () { finish(); });
+      realm.on('error', function () { finish(); });
+      setTimeout(finish, 7000);
+    });
+  }
+  // sequential to avoid overloading the tunnel
+  var results = [];
+  return ports.reduce(function (p, port) {
+    return p.then(function () { return one(port); }).then(function (r) { results.push(r); });
+  }, Promise.resolve()).then(function () { return results; });
+};
