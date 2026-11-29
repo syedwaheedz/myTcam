@@ -409,13 +409,18 @@
       // the 16 view fills every channel on a 16-channel recorder.
       var maxLive = isP2P ? layout : (settings.gridMode === 'live' ? 4 : 0);
       var live = isP2P ? true : (settings.gridMode === 'live' && layout <= 4);
+      // Channels the recorder has no camera on: once learned, don't auto-load them again (they
+      // would just retry forever and congest the tunnel). A tap still re-probes that channel.
+      dev.noCam = dev.noCam || [];
+      var self = this;
       var html = '';
       for (var i = 0; i < layout; i++) {
         var c = slice[i];
         if (!c) { html += '<div class="tile empty"></div>'; continue; }
-        html += '<div class="tile" data-focus data-ch="' + c.id + '">' +
-          (live ? '<video muted autoplay playsinline></video>' : '<img alt="">') +
-          '<div class="state">Loading…</div>' +
+        var dead = dev.noCam.indexOf(c.id) >= 0;
+        html += '<div class="tile' + (dead ? ' nocam' : '') + '" data-focus data-ch="' + c.id + '">' +
+          (live && !dead ? '<video muted autoplay playsinline></video>' : '<img alt="">') +
+          '<div class="state' + (dead ? ' nocam' : '') + '">' + (dead ? 'No camera' : 'Loading…') + '</div>' +
           '<div class="label"><span>' + esc(c.name) + '</span><span class="muted">CH ' + c.id + '</span></div></div>';
       }
       grid.innerHTML = html;
@@ -423,7 +428,12 @@
         var ch = +tile.getAttribute('data-ch');
         var tileObj = {};
         gridState.tiles.push(tileObj);
-        tile.addEventListener('click', function () { show('player', { id: dev.id, ch: ch }); });
+        var dead = dev.noCam.indexOf(ch) >= 0;
+        tile.addEventListener('click', function () {
+          if (dead) { dev.noCam = dev.noCam.filter(function (x) { return x !== ch; }); self.render(true); return; } // re-probe
+          show('player', { id: dev.id, ch: ch });
+        });
+        if (dead) return; // no camera: leave the "No camera" state, don't connect
         if (live && liveStarted >= maxLive) {
           var se0 = $('.state', tile); se0.style.display = ''; se0.textContent = 'Open to view (tap)';
           return;
@@ -431,10 +441,15 @@
         if (live) {
           liveStarted++;
           var stateEl = $('.state', tile);
-          var pl = new StreamPlayer($('video', tile), { mode: 'live' });
+          var pl = new StreamPlayer($('video', tile), { mode: 'live', giveUpNoVideo: 14000 });
           pl.on('status', function (s) { stateEl.style.display = ''; stateEl.textContent = s; });
           pl.on('error', function (s) { stateEl.style.display = ''; stateEl.textContent = s; });
-          pl.on('playing', function () { stateEl.style.display = 'none'; });
+          pl.on('playing', function () { stateEl.style.display = 'none'; tile.classList.add('live-on'); });
+          pl.on('novideo', function () {
+            if (dev.noCam.indexOf(ch) < 0) dev.noCam.push(ch);
+            pl.stop(); tile.classList.add('nocam');
+            stateEl.style.display = ''; stateEl.className = 'state nocam'; stateEl.textContent = 'No camera';
+          });
           pl.on('unsupported', function (m) { stateEl.style.display = ''; stateEl.textContent = 'This monitor cannot decode ' + m.kind + ' here. Switch Settings → Grid view to Snapshots.'; });
           session(dev).then(function (t) { pl.start(bridge.base, { token: t, ch: ch, sub: 1 }); });
           gridState.players.push(pl);
