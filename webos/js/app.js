@@ -404,9 +404,10 @@
       var slice = chans.slice(p.page * layout, p.page * layout + layout);
       var liveStarted = 0;
       var isP2P = dev.mode === 'p2p';
-      // Over P2P there are no snapshots, so the grid always shows live video.
-      // Decoders are limited, so cap how many live tiles play at once.
-      var maxLive = isP2P ? 4 : (settings.gridMode === 'live' ? 4 : 0);
+      // Over P2P there are no snapshots, so the grid always shows live video. The chosen
+      // layout decides how many tiles stream at once (sub-streams are low-res), so picking
+      // the 16 view fills every channel on a 16-channel recorder.
+      var maxLive = isP2P ? layout : (settings.gridMode === 'live' ? 4 : 0);
       var live = isP2P ? true : (settings.gridMode === 'live' && layout <= 4);
       var html = '';
       for (var i = 0; i < layout; i++) {
