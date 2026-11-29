@@ -52,8 +52,8 @@ jobs:
           unzip -oq "$HOME/t/dex2jar.zip" -d "$HOME/t/d2j"
           DX=$(find "$HOME/t/d2j" -name '*dex-lib*' -o -name 'dx*.jar' | head -1 || true)
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$HOME/t/release.jks"
-            export KEYSTORE="$HOME/t/release.jks"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$HOME/t/release.p12"
+            export KEYSTORE="$HOME/t/release.p12"
           fi
           APKTOOL="$HOME/t/apktool.jar" UAS="$HOME/t/uas.jar" DX="$DX" NODE_ARM64="$HOME/t/node-arm64.tar.gz" sh tools/build-apk.sh || echo "APK build skipped (toolchain/secret issue)"
 
