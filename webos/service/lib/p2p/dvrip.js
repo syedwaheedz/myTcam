@@ -27,8 +27,12 @@ function header(cmd, len, tail) {
   return h;
 }
 var LOGIN1 = Buffer.from('a0050060', 'hex');
-var LOGIN_TAIL1 = Buffer.from('05020901' + '0001a1aa', 'hex');
-var LOGIN_TAIL2 = Buffer.from('05020908' + '0000a1aa', 'hex');
+// Header byte 24 must be 0x04 for this recorder family: a live iCMOB/DMSS capture against
+// the real DVR sends 04020901/04020908 and the device answers; an older gCMOB capture used
+// 0x05, which this firmware ignores (it accepts the TCP connection but never returns the
+// Realm/Random challenge). Byte 27 is the login stage: 01 = challenge request, 08 = answer.
+var LOGIN_TAIL1 = Buffer.from('04020901' + '0001a1aa', 'hex');
+var LOGIN_TAIL2 = Buffer.from('04020908' + '0000a1aa', 'hex');
 function loginHeader(len, tail) { var h = header(0xa0, len, tail); LOGIN1.copy(h, 0); h.writeUInt32LE(len >>> 0, 4); return h; }
 
 function Conn(sock, trace) {
