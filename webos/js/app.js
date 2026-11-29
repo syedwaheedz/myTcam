@@ -533,7 +533,12 @@
       snap.style.display = 'none';
       msg.textContent = 'Connecting…';
       var player = new StreamPlayer($('#video'), { mode: isPb ? 'playback' : 'live' });
+      player.audioMuted = true; // start silent; the Audio button turns it on (a user gesture)
       this.player = player;
+      var audioBtn = $('#btn-audio');
+      audioBtn.style.display = 'none';
+      audioBtn.textContent = '🔇 Audio';
+      player.on('audio', function () { audioBtn.style.display = ''; });
       player.on('status', function (s) { if (!player.playing || /retry|End/.test(s)) msg.textContent = s; });
       player.on('error', function (s) { msg.textContent = s; });
       player.on('playing', function () { msg.textContent = ''; });
@@ -640,6 +645,11 @@
     var p = screens.player.p;
     p.sub = !p.sub;
     screens.player.play();
+  });
+  $('#btn-audio').addEventListener('click', function () {
+    var pl = screens.player.player; if (!pl) return;
+    pl.setAudioMuted(!pl.audioMuted);
+    this.textContent = pl.audioMuted ? '🔇 Audio' : '🔊 Audio';
   });
   $('#btn-ptz').addEventListener('click', function () { screens.player.setPtz(!screens.player.ptz); });
   $('#btn-ch-playback').addEventListener('click', function () {

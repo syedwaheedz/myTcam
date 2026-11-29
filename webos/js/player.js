@@ -1,6 +1,27 @@
-/* MSE player: receives fMP4 over WebSocket from the bridge and plays it in a <video>. */
+/* MSE player: receives fMP4 over WebSocket from the bridge and plays it in a <video>.
+   Audio (G.711) rides a side channel and plays through Web Audio, since MSE can't decode it. */
 (function (global) {
   'use strict';
+
+  // G.711 expansion tables (byte -> signed 16-bit sample), built once.
+  function buildAlaw() {
+    var t = new Int16Array(256);
+    for (var a = 0; a < 256; a++) {
+      var x = a ^ 0x55, m = (x & 0x0f) << 4, seg = (x & 0x70) >> 4, v;
+      if (seg === 0) v = m + 8; else if (seg === 1) v = m + 0x108; else v = (m + 0x108) << (seg - 1);
+      t[a] = (x & 0x80) ? v : -v;
+    }
+    return t;
+  }
+  function buildUlaw() {
+    var t = new Int16Array(256);
+    for (var u = 0; u < 256; u++) {
+      var x = ~u & 0xff, v = (((x & 0x0f) << 3) + 0x84) << ((x & 0x70) >> 4);
+      t[u] = (x & 0x80) ? (0x84 - v) : (v - 0x84);
+    }
+    return t;
+  }
+  var ALAW = buildAlaw(), ULAW = buildUlaw();
 
   function StreamPlayer(video, opts) {
     this.video = video;
@@ -49,6 +70,9 @@
     ws.onmessage = function (e) {
       self.lastData = Date.now();
       if (typeof e.data === 'string') return self._onMeta(JSON.parse(e.data));
+      var u = new Uint8Array(e.data);
+      // Audio frames are tagged "AUD1"; no fMP4 box can start with those bytes.
+      if (u.length > 4 && u[0] === 0x41 && u[1] === 0x55 && u[2] === 0x44 && u[3] === 0x31) return self._audioFrame(u.subarray(4));
       if (!self.unsupported) self._append(e.data);
     };
     ws.onclose = function () {
@@ -73,6 +97,7 @@
   StreamPlayer.prototype._onMeta = function (m) {
     if (m.type === 'error') { this.lastError = m.message; this.emit('error', m.message); return; }
     if (m.type === 'end') { this.ended = true; return; }
+    if (m.type === 'audio') { this.audioCodec = m.codec; this.audioRate = m.rate || 8000; this.emit('audio', m); return; }
     if (m.type === 'connected') { this.emit('status', 'Waiting for video…'); return; }
     if (m.type === 'status') { this.emit('status', m.message); return; }
     if (m.type === 'init') {
@@ -109,6 +134,40 @@
     });
     var p = this.video.play();
     if (p && p.catch) p.catch(function () {});
+  };
+
+  // ---- audio (Web Audio): decode G.711 and schedule gaplessly ----
+  StreamPlayer.prototype._audioCtx = function () {
+    if (this.ctx) return this.ctx;
+    var AC = global.AudioContext || global.webkitAudioContext;
+    if (!AC) return null;
+    this.ctx = new AC();
+    this.gain = this.ctx.createGain();
+    this.gain.gain.value = this.audioMuted ? 0 : 1;
+    this.gain.connect(this.ctx.destination);
+    return this.ctx;
+  };
+  StreamPlayer.prototype._audioFrame = function (bytes) {
+    this.hasAudio = true;
+    if (this.audioMuted) return;
+    var ctx = this._audioCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') ctx.resume();
+    var tbl = this.audioCodec === 'ulaw' ? ULAW : ALAW, n = bytes.length;
+    var buf = ctx.createBuffer(1, n, this.audioRate || 8000), ch = buf.getChannelData(0);
+    for (var i = 0; i < n; i++) ch[i] = tbl[bytes[i]] / 32768;
+    var src = ctx.createBufferSource();
+    src.buffer = buf; src.connect(this.gain);
+    var now = ctx.currentTime;
+    // Keep a small lead; if we fall behind (underrun), resync to a fresh lead.
+    if (!this.nextAudio || this.nextAudio < now) this.nextAudio = now + 0.2;
+    src.start(this.nextAudio);
+    this.nextAudio += buf.duration;
+  };
+  StreamPlayer.prototype.setAudioMuted = function (muted) {
+    this.audioMuted = muted;
+    if (this.gain) this.gain.gain.value = muted ? 0 : 1;
+    if (!muted && this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
   };
 
   StreamPlayer.prototype._append = function (buf) {
@@ -188,6 +247,7 @@
     clearInterval(this.timer);
     clearTimeout(this.reconnectTimer);
     this._teardownMedia();
+    if (this.ctx) { try { this.ctx.close(); } catch (e) { /* ignore */ } this.ctx = null; this.gain = null; this.nextAudio = 0; }
   };
 
   global.StreamPlayer = StreamPlayer;

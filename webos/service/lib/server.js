@@ -253,6 +253,16 @@ function createServer(opts) {
         });
         ws.sendText(JSON.stringify({ type: 'connected', kind: r.kind }));
       });
+      // Audio (InstaOn SDK): G.711 can't go through MSE, so it rides its own channel —
+      // a text "audio" descriptor, then raw G.711 frames each tagged with an "AUD1" marker
+      // (no fMP4 box can start with those bytes), which the client decodes with Web Audio.
+      client.on('audioReady', function (a) {
+        ws.sendText(JSON.stringify({ type: 'audio', codec: a.codec, rate: a.rate, channels: a.channels }));
+      });
+      client.on('audio', function (a) {
+        if (ws.bufferedAmount() > MAX_BUFFERED) return; // drop audio before video under back-pressure
+        ws.sendBinary(Buffer.concat([Buffer.from('AUD1'), a.data]));
+      });
       client.on('error', function (e) {
         log('rtsp error', e.message);
         ws.sendText(JSON.stringify({ type: 'error', message: e.message }));

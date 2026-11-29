@@ -313,6 +313,7 @@ DhavParser.prototype.push = function (d) {
 };
 DhavParser.prototype._frame = function (fr) {
   var type = fr[4];
+  if (type === 0xf0) { this._audioFrame(fr); return; } // audio
   if (type !== 0xfd && type !== 0xfc && type !== 0xfb) return; // video only
   var ext = fr[22];
   var payload = fr.slice(24 + ext, fr.length - 8);
@@ -337,6 +338,21 @@ DhavParser.prototype._frame = function (fr) {
     this.out.emit('ready', { kind: kind, paramSets: params });
   }
   this.out.emit('au', { nalus: nalus, ts: (this.total * 90) >>> 0 });
+};
+// Audio: DHAV type 0xf0 carries G.711 (8 kHz mono). The ext header's third byte is the
+// sound format; this recorder sends 0x0e = a-law. u-law variants are passed through too.
+DhavParser.prototype._audioFrame = function (fr) {
+  var ext = fr[22];
+  var payload = fr.slice(24 + ext, fr.length - 8);
+  if (!payload.length) return;
+  var fmt = ext >= 3 ? fr[26] : 0x0e;
+  var codec = (fmt === 0x07 || fmt === 0x06) ? 'ulaw' : 'alaw';
+  if (!this.audioReady) {
+    this.audioReady = true;
+    this.trace('DVRIP: first audio frame — G.711 ' + codec);
+    this.out.emit('audioReady', { codec: codec, rate: 8000, channels: 1 });
+  }
+  this.out.emit('audio', { data: payload, codec: codec });
 };
 
 module.exports = { Session: Session, pickHash: pickHash, gen1: gen1, DhavParser: DhavParser, header: header, textCmd: textCmd, parseText: parseText, loginHeader: loginHeader, LOGIN_TAIL1: LOGIN_TAIL1, LOGIN_TAIL2: LOGIN_TAIL2 };

@@ -216,7 +216,7 @@ P2PTarget.prototype.openLive = function (ch, sub) {
   var self = this, EE = require('events').EventEmitter, proxy = new EE(), inner = null, closed = false;
   proxy.close = function () { closed = true; if (inner) inner.close(); };
   proxy.start = function () {};
-  function pipe(src) { ['ready', 'au', 'error', 'close'].forEach(function (ev) { src.on(ev, function (x) { proxy.emit(ev, x); }); }); }
+  function pipe(src) { ['ready', 'au', 'audioReady', 'audio', 'error', 'close'].forEach(function (ev) { src.on(ev, function (x) { proxy.emit(ev, x); }); }); }
   (this.mode ? Promise.resolve() : this.dvrInfo()).then(function () {
     if (closed) return;
     if (self.mode === 'rtsp') {
