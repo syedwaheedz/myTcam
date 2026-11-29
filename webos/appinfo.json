@@ -1,6 +1,6 @@
 {
   "id": "com.mytcam.app",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "vendor": "myT",
   "type": "web",
   "main": "index.html",
