@@ -146,6 +146,7 @@ h3 { font-size: 0.82rem; margin: 1.3rem 0 0.55rem; color: var(--faint); font-wei
 .overlay.hidden { opacity: 0; }
 .overlay > * { pointer-events: auto; }
 .overlay-top { display: flex; justify-content: space-between; align-items: flex-start; padding: 1.5rem 2.3rem 2.5rem; font-size: 1.22rem; font-weight: 600; background: linear-gradient(rgba(0,0,0,.8), transparent); }
+.ov-title { display: flex; align-items: center; gap: 0.6rem; }
 .overlay-bottom { display: flex; gap: 0.6rem; justify-content: center; padding: 2.5rem 2.3rem 1.8rem; background: linear-gradient(transparent, rgba(0,0,0,.82)); }
 .overlay-bottom .btn { backdrop-filter: blur(10px); background: rgba(20,26,36,.7); }
 .live-dot { display: inline-block; width: 0.64rem; height: 0.64rem; border-radius: 50%; background: var(--live); margin-right: 0.45rem; vertical-align: middle; box-shadow: 0 0 10px var(--live); animation: pulse 2s infinite; }

@@ -441,7 +441,7 @@
         if (live) {
           liveStarted++;
           var stateEl = $('.state', tile);
-          var pl = new StreamPlayer($('video', tile), { mode: 'live', giveUpNoVideo: 14000 });
+          var pl = new StreamPlayer($('video', tile), { mode: 'live', giveUpNoVideo: 22000 });
           pl.on('status', function (s) { stateEl.style.display = ''; stateEl.textContent = s; });
           pl.on('error', function (s) { stateEl.style.display = ''; stateEl.textContent = s; });
           pl.on('playing', function () { stateEl.style.display = 'none'; tile.classList.add('live-on'); });
@@ -543,6 +543,7 @@
       $('#btn-stream').style.display = isPb ? 'none' : '';
       $('#btn-ptz').style.display = (isPb || dev.mode === 'p2p') ? 'none' : '';
       $('#btn-ch-playback').style.display = isPb ? 'none' : '';
+      $('#btn-live').style.display = isPb ? '' : 'none';
       var msg = $('#player-msg');
       var snap = $('#player-snap');
       snap.style.display = 'none';
@@ -669,6 +670,10 @@
   $('#btn-ptz').addEventListener('click', function () { screens.player.setPtz(!screens.player.ptz); });
   $('#btn-ch-playback').addEventListener('click', function () {
     show('playback', { id: screens.player.dev.id, ch: screens.player.p.ch });
+  });
+  $('#btn-live').addEventListener('click', function () {
+    // Switch a playback recording back to live view on the same channel.
+    show('player', { id: screens.player.dev.id, ch: screens.player.p.ch });
   });
   $('#screen-player').addEventListener('mousemove', pokeOverlay);
 

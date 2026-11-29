@@ -77,7 +77,7 @@
   <!-- Live grid -->
   <section id="screen-grid" class="screen">
     <header class="bar">
-      <div class="brand"><span class="logo">●</span> <span id="grid-title"></span></div>
+      <div class="brand"><button class="btn ghost small" data-focus data-back title="Back to recorders">←</button> <span class="logo">●</span> <span id="grid-title"></span></div>
       <div class="bar-actions">
         <span class="pager" id="grid-pager"></span>
         <button class="btn ghost small" data-focus data-layout="1">1</button>
@@ -101,13 +101,14 @@
     <div id="player-msg" class="player-msg"></div>
     <div id="player-overlay" class="overlay">
       <div class="overlay-top">
-        <div><span id="player-live-dot" class="live-dot"></span> <span id="player-title"></span></div>
+        <div class="ov-title"><button class="btn ghost small" data-focus data-back title="Back">←</button> <span id="player-live-dot" class="live-dot"></span> <span id="player-title"></span></div>
         <div id="player-info" class="muted"></div>
       </div>
       <div class="overlay-bottom">
         <button class="btn ghost" data-focus id="btn-ch-prev">◀ Channel</button>
         <button class="btn ghost" data-focus id="btn-stream">Main stream</button>
         <button class="btn ghost" data-focus id="btn-audio" style="display:none">🔇 Audio</button>
+        <button class="btn ghost" data-focus id="btn-live" style="display:none">● Live view</button>
         <button class="btn ghost" data-focus id="btn-ptz">PTZ</button>
         <button class="btn ghost" data-focus id="btn-ch-playback">Playback</button>
         <button class="btn ghost" data-focus id="btn-ch-next">Channel ▶</button>
@@ -119,7 +120,7 @@
   <!-- Playback search -->
   <section id="screen-playback" class="screen">
     <header class="bar">
-      <div class="brand"><span class="logo">●</span> Playback · <span id="pb-device"></span></div>
+      <div class="brand"><button class="btn ghost small" data-focus data-back title="Back to live">← Live</button> <span class="logo">●</span> Playback · <span id="pb-device"></span></div>
     </header>
     <div class="content">
       <div class="pb-controls">
