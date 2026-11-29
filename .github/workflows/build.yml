@@ -1,0 +1,43 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Syntax-check JavaScript
+        run: find webos/service tools -name '*.js' -print0 | xargs -0 -t -n1 node --check
+
+      - name: Build .ipk
+        run: python3 tools/build-ipk.py
+
+      - name: Verify the package
+        run: |
+          IPK=$(ls dist/*.ipk)
+          echo "Built: $IPK"
+          ar t "$IPK" | grep -qx debian-binary
+          ar t "$IPK" | grep -qx control.tar.gz
+          ar t "$IPK" | grep -qx data.tar.gz
+          echo "Package structure OK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipk
+          path: dist/*.ipk
+          if-no-files-found: error
