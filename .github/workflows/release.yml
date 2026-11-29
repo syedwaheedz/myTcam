@@ -28,16 +28,23 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: 'temurin', java-version: '17' }
 
+      - name: Set up Android build-tools (for dx)
+        id: android
+        continue-on-error: true
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;30.0.3'
+
       - name: Fetch Android build tools
         id: apktools
+        if: steps.android.outcome == 'success'
         continue-on-error: true
         run: |
           set -e
           mkdir -p "$HOME/t"
           curl -fsSL -o "$HOME/t/apktool.jar" https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
           curl -fsSL -o "$HOME/t/uas.jar"     https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar
-          curl -fsSL -o "$HOME/t/dex2jar.zip" https://github.com/pxb1988/dex2jar/releases/download/v2.1/dex-tools-2.1.zip
-          curl -fsSL -o "$HOME/t/node-arm64.tar.gz" https://github.com/vercel/pkg-fetch/releases/download/v3.4/node-v18.5.0-linuxstatic-arm64
+          curl -fsSL -o "$HOME/t/node-arm64"  https://github.com/vercel/pkg-fetch/releases/download/v3.4/node-v18.5.0-linuxstatic-arm64
           echo "ok=1" >> "$GITHUB_OUTPUT"
 
       - name: Build and sign .apk
@@ -49,15 +56,25 @@ jobs:
           KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -e
-          unzip -oq "$HOME/t/dex2jar.zip" -d "$HOME/t/d2j"
-          DX=$(find "$HOME/t/d2j" -name '*dex-lib*' -o -name 'dx*.jar' | head -1 || true)
+          # dx (com.android.dx) ships inside Android build-tools, not dex2jar.
+          DX="$ANDROID_SDK_ROOT/build-tools/30.0.3/lib/dx.jar"
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$HOME/t/release.p12"
             export KEYSTORE="$HOME/t/release.p12"
           fi
-          APKTOOL="$HOME/t/apktool.jar" UAS="$HOME/t/uas.jar" DX="$DX" NODE_ARM64="$HOME/t/node-arm64.tar.gz" sh tools/build-apk.sh || echo "APK build skipped (toolchain/secret issue)"
+          APKTOOL="$HOME/t/apktool.jar" UAS="$HOME/t/uas.jar" DX="$DX" NODE_ARM64="$HOME/t/node-arm64" sh tools/build-apk.sh
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: myTcam-build
+          path: |
+            dist/*.ipk
+            dist/*.apk
+          if-no-files-found: warn
 
       - name: Publish Release
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
