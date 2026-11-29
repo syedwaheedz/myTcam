@@ -15,5 +15,13 @@ cp -r "$R/android/apk" "$W/apk"; mkdir -p "$W/apk/assets" "$W/apk/lib/arm64-v8a"
 (cd "$W/stage" && zip -qr -X "$W/apk/assets/app.zip" app)
 cp "$NODE_ARM64" "$W/apk/lib/arm64-v8a/libnode.so"; cp "$W/classes.dex" "$W/apk/"
 java -jar "$APKTOOL" b "$W/apk" -o "$W/unsigned.apk"
-java -jar "$UAS" -a "$W/unsigned.apk" -o "$W/signed" --allowResign
+# Sign with the release keystore when provided (KEYSTORE/KS_PASS/KS_ALIAS), else a debug key.
+if [ -n "$KEYSTORE" ] && [ -f "$KEYSTORE" ]; then
+  java -jar "$UAS" -a "$W/unsigned.apk" -o "$W/signed" --allowResign \
+    --ks "$KEYSTORE" --ksAlias "${KS_ALIAS:-mytcam}" --ksPass "$KS_PASS" --ksKeyPass "${KS_KEY_PASS:-$KS_PASS}"
+  echo "signed with release keystore"
+else
+  java -jar "$UAS" -a "$W/unsigned.apk" -o "$W/signed" --allowResign
+  echo "signed with debug keystore (set KEYSTORE/KS_PASS/KS_ALIAS for a release-signed APK)"
+fi
 mkdir -p "$R/dist"; cp "$W/signed/"*.apk "$R/dist/mytcam-android-$V.apk"; echo "built dist/mytcam-android-$V.apk"

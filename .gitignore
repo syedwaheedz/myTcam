@@ -5,3 +5,6 @@ node_modules/
 webos/service/lib/p2p/login-samples.json
 dist/*.apk
 dist/*.zip
+
+# Signing secrets — never commit
+.secrets/
