@@ -201,6 +201,7 @@ function connect(opts) {
     return main.call(st.mainIp, cloud.port, '/online/relay');
   }).then(function (r) {
     st.relay = splitAddr(r.body['body/Address']);
+    // 403 means the device wants credentials, so retry with auth.
     return attempt(false).catch(function (e) {
       if (e.code === 403 && opts.user) { log('device wants authentication, retrying with credentials'); return attempt(true); }
       throw e;
@@ -255,24 +256,25 @@ function connect(opts) {
       aux.request(st.mainIp, cloud.port, '/device/' + serial + '/relay-channel', '<body>' + auth2 + '<agentAddr>' + agent.host + ':' + agent.port + '</agentAddr></body>');
       return aux.response(10000, false).catch(function () { return null; }); // "Server Nat Info!" from the agent
     }).then(function () {
-      // PTCP with the relay agent: gives us the sign for the direct link (or carries the relay)
-      var relaySess = new ptcp.Session(aux.sock, { address: agent.host, port: agent.port }, { log: log, trace: opts.trace });
-      aux.sock.removeAllListeners('message');
-      aux.sock.on('message', relaySess._onMsg);
-      relaySess.sync();
-      return relaySess.waitFor(function (b) { return b.equals(ptcp.SYNC); }, 8000).then(function () {
-        if (opts.relay) return useRelay(relaySess);
+      // A fresh PTCP session to the relay agent: syncs and becomes the current socket owner.
+      function openRelaySession() {
+        var rs = new ptcp.Session(aux.sock, { address: agent.host, port: agent.port }, { log: log, trace: opts.trace });
+        aux.sock.removeAllListeners('message');
+        aux.sock.on('message', rs._onMsg);
+        rs.sync();
+        return rs.waitFor(function (b) { return b.equals(ptcp.SYNC); }, 8000).then(function () { return rs; });
+      }
+      return openRelaySession().then(function (relaySess) {
+        // Relay is the default: it reaches recorders behind NAT the way gCMOB/iCMOB do.
+        // The direct link (opts.direct) needs a 0x17 "sign" exchange that puts the session
+        // into direct-connect mode — after which the agent will not relay device data on it,
+        // and it accepts only one session per agent — so direct has no relay fallback here.
+        if (!opts.direct || opts.relay) return useRelay(relaySess);
         relaySess.send(ptcp.command(0x17, Buffer.alloc(0)));
         return relaySess.waitFor(function (b) { return b.length > 12 && b[0] !== 0x13 && !b.equals(ptcp.SYNC); }, 8000).then(function (body) {
           var sign = body.slice(12);
           relaySess.ack();
-          return direct(sign, aid, withAuth).then(function (res) {
-            relaySess.close();
-            return res;
-          }, function (e) {
-            log('direct connection failed (' + e.message + '), using relay');
-            return useRelay(relaySess);
-          });
+          return direct(sign, aid, withAuth).then(function (res) { relaySess.close(); return res; });
         });
       });
     });
