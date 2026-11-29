@@ -33,7 +33,7 @@ function initSegment(track) {
   ]);
   var tkhd = fullbox('tkhd', 0, 3, [
     u32(0), u32(0), u32(1), u32(0), u32(0), zeros(8), u16(0), u16(0), u16(0), u16(0), MATRIX,
-    u32(track.width << 16), u32(track.height << 16)
+    u32((track.displayWidth || track.width) << 16), u32(track.height << 16)
   ]);
   var mdhd = fullbox('mdhd', 0, 0, [u32(0), u32(0), u32(TIMESCALE), u32(0), u16(0x55c4), u16(0)]);
   var hdlr = fullbox('hdlr', 0, 0, [u32(0), Buffer.from('vide'), zeros(12), Buffer.from('VideoHandler\0')]);
@@ -41,14 +41,17 @@ function initSegment(track) {
   var dinf = box('dinf', [fullbox('dref', 0, 0, [u32(1), fullbox('url ', 0, 1)])]);
 
   var configBox = box(track.type === 'hvc1' ? 'hvcC' : 'avcC', [track.config]);
-  var sampleEntry = box(track.type, [
+  var entryParts = [
     zeros(6), u16(1), // reserved, data_reference_index
     zeros(16),
     u16(track.width), u16(track.height),
     u32(0x00480000), u32(0x00480000), u32(0), u16(1),
     zeros(32), u16(0x18), u16(0xffff),
     configBox
-  ]);
+  ];
+  // Pixel aspect ratio for anamorphic streams, so the player shows the right shape.
+  if (track.sarH && track.sarV && track.sarH !== track.sarV) entryParts.push(box('pasp', [u32(track.sarH), u32(track.sarV)]));
+  var sampleEntry = box(track.type, entryParts);
   var stbl = box('stbl', [
     fullbox('stsd', 0, 0, [u32(1), sampleEntry]),
     fullbox('stts', 0, 0, [u32(0)]),

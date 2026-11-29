@@ -88,6 +88,13 @@
     if (this.closed || this.reconnectTimer) return;
     // A wrong password / unidentified login will not fix itself; retrying only adds noise.
     if (this.lastError && /not identified|rejected the login/.test(this.lastError)) { this.emit('status', this.lastError); return; }
+    // A channel that never produces video (no camera on it) should stop trying, so the grid
+    // does not keep reconnecting to empty channels. A 404 means that channel has no source.
+    if (this.opts.giveUpNoVideo && !this.everPlayed) {
+      if (/404|not found|no camera|no video/i.test(this.lastError || '')) { this.emit('novideo'); return; }
+      if (!this.giveUpAt) this.giveUpAt = Date.now() + this.opts.giveUpNoVideo;
+      if (Date.now() >= this.giveUpAt) { this.emit('novideo'); return; }
+    }
     this.retries++;
     var delay = Math.min(15000, 1000 * Math.pow(2, Math.min(this.retries, 4)));
     this.emit('status', (this.lastError ? this.lastError + ' — ' : 'Connection lost — ') + 'retrying in ' + Math.round(delay / 1000) + ' s');
@@ -203,7 +210,7 @@
     var v = this.video;
     if (v.buffered.length) {
       var end = v.buffered.end(v.buffered.length - 1);
-      if (!this.playing && end > 0) { this.playing = true; this.emit('playing'); }
+      if (!this.playing && end > 0) { this.playing = true; this.everPlayed = true; this.emit('playing'); }
       if (this.live) {
         // stay close to the live edge
         if (end - v.currentTime > 1.5 || v.currentTime < v.buffered.start(0)) v.currentTime = Math.max(v.buffered.start(0), end - 0.25);

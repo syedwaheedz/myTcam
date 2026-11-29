@@ -8,6 +8,19 @@ var fmp4 = require('./fmp4');
 
 var DEFAULT_DURATION = 3600; // 25 fps at 90 kHz
 
+// Some CP Plus/Dahua recorders encode the main stream anamorphically (e.g. 960x1080, which
+// is half-width 1080p) and signal no aspect ratio, so a player renders it tall and squished.
+// When the coded frame is portrait, treat it as 16:9 and set a pixel aspect ratio to match.
+function gcd(a, b) { while (b) { var t = b; b = a % b; a = t; } return a || 1; }
+function aspect(track) {
+  if (track.width >= track.height) return; // normal landscape: square pixels
+  var dispW = Math.round(track.height * 16 / 9);
+  var g = gcd(dispW, track.width);
+  track.displayWidth = dispW;
+  track.sarH = dispW / g;
+  track.sarV = track.width / g;
+}
+
 function Remuxer(kind, paramSets) {
   EventEmitter.call(this);
   this.kind = kind; // 'H264' | 'H265'
@@ -70,8 +83,9 @@ Remuxer.prototype._emitInit = function () {
     track = { type: 'avc1', width: ai.width, height: ai.height, config: codec.avcC(this.sps, this.pps) };
     this.info = { codec: ai.codec, width: ai.width, height: ai.height };
   }
+  aspect(track);
   this.ready = true;
-  this.emit('init', { codec: this.info.codec, width: this.info.width, height: this.info.height, data: fmp4.initSegment(track) });
+  this.emit('init', { codec: this.info.codec, width: track.displayWidth || track.width, height: track.height, data: fmp4.initSegment(track) });
   return true;
 };
 
