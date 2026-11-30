@@ -334,15 +334,23 @@
   });
 
   // ---------------- Live grid ----------------
-  var gridState = { tiles: [], timers: [], players: [], workers: [] };
+  var gridState = { tiles: [], timers: [], players: [], workers: [], paused: false };
+
+  function stopThumbnailWorkers() {
+    gridState.workers.forEach(function (w) {
+      w.dead = true;
+      if (w.player) { try { w.player.stop(); } catch (e) { /* ignore */ } }
+      if (w.video && w.video.parentNode) w.video.parentNode.removeChild(w.video);
+    });
+    gridState.workers = [];
+  }
 
   function stopGrid() {
     gridState.timers.forEach(clearTimeout);
     gridState.timers = [];
     gridState.players.forEach(function (p) { p.stop(); });
     gridState.players = [];
-    gridState.workers.forEach(function (w) { w.dead = true; if (w.player) { try { w.player.stop(); } catch (e) { /* ignore */ } } });
-    gridState.workers = [];
+    stopThumbnailWorkers();
     gridState.tiles.forEach(function (t) { t.dead = true; });
     gridState.tiles = [];
   }
@@ -502,7 +510,10 @@
           snapshotLoop(tileObj, dev, ch, $('img', tile), $('.state', tile));
         }
       });
-      if (isP2P) startThumbnailGrid(dev, slice, grid);
+      this.thumbCtx = { dev: dev, slice: slice, grid: grid, isP2P: isP2P };
+      var playBtn = $('#btn-grid-play');
+      if (playBtn) playBtn.textContent = gridState.paused ? '▶' : '⏸';
+      if (isP2P && !gridState.paused) startThumbnailGrid(dev, slice, grid);
       var focusCh = returning && p.lastCh ? '[data-ch="' + p.lastCh + '"]' : '.tile[data-ch]';
       Nav.first(focusCh);
     },
@@ -540,6 +551,14 @@
       screens.grid.render(false);
       Nav.first('[data-layout="' + settings.layout + '"]');
     });
+  });
+  $('#btn-grid-play').addEventListener('click', function () {
+    gridState.paused = !gridState.paused;
+    this.textContent = gridState.paused ? '▶' : '⏸';
+    this.title = gridState.paused ? 'Resume live' : 'Pause live';
+    var ctx = screens.grid.thumbCtx;
+    if (gridState.paused) stopThumbnailWorkers();      // freeze thumbnails on the last frame
+    else if (ctx && ctx.isP2P) startThumbnailGrid(ctx.dev, ctx.slice, ctx.grid); // resume cycling
   });
   $('#btn-prev-page').addEventListener('click', function () { screens.grid.page(-1); Nav.first('#btn-prev-page'); });
   $('#btn-next-page').addEventListener('click', function () { screens.grid.page(1); Nav.first('#btn-next-page'); });
