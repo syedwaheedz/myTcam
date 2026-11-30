@@ -1,6 +1,6 @@
 {
   "id": "com.mytcam.app",
-  "version": "1.6.4",
+  "version": "1.6.5",
   "vendor": "myT",
   "type": "web",
   "main": "index.html",
@@ -9,7 +9,6 @@
   "largeIcon": "largeIcon.png",
   "bgColor": "#0b0f14",
   "iconColor": "#0b0f14",
-  "resolution": "1920x1080",
   "disableBackHistoryAPI": true,
   "handlesRelaunch": false
 }
