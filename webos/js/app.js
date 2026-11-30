@@ -380,6 +380,7 @@
         var ch = nextCh();
         var tile = grid.querySelector('.tile[data-ch="' + ch + '"]');
         var pl = new StreamPlayer(video, { mode: 'live', giveUpNoVideo: 9000 });
+        pl.audioMuted = true; // grid thumbnails are always silent; audio is a per-camera choice in full screen
         worker.player = pl;
         var done = false, t1 = null, t2 = null;
         function finish(ok) {
@@ -490,6 +491,7 @@
         if (ipLive) {
           var stateEl = $('.state', tile);
           var pl = new StreamPlayer($('video', tile), { mode: 'live' });
+          pl.audioMuted = true; // grid is silent; audio is per-camera in full screen
           pl.on('status', function (s) { stateEl.style.display = ''; stateEl.textContent = s; });
           pl.on('error', function (s) { stateEl.style.display = ''; stateEl.textContent = s; });
           pl.on('playing', function () { stateEl.style.display = 'none'; tile.classList.add('live-on'); });
@@ -718,6 +720,21 @@
   $('#btn-live').addEventListener('click', function () {
     // Switch a playback recording back to live view on the same channel.
     show('player', { id: screens.player.dev.id, ch: screens.player.p.ch });
+  });
+  $('#btn-snapshot').addEventListener('click', function () {
+    var v = $('#video'), p = screens.player.p, dev = screens.player.dev;
+    if (!v || !v.videoWidth) { toast('No picture to capture yet'); return; }
+    var cv = document.createElement('canvas');
+    cv.width = v.videoWidth; cv.height = v.videoHeight;
+    cv.getContext('2d').drawImage(v, 0, 0);
+    var name = (dev && (dev.name || dev.host) || 'camera').replace(/\s+/g, '_') + '_CH' + (p && p.ch) + '_' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.png';
+    cv.toBlob(function (blob) {
+      if (!blob) { toast('Snapshot failed'); return; }
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click();
+      setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+      toast('Snapshot saved');
+    }, 'image/png');
   });
   $('#screen-player').addEventListener('mousemove', pokeOverlay);
 
