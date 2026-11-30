@@ -9,7 +9,7 @@ var failures = 0; function check(c, m) { console.log((c ? 'PASS ' : 'FAIL ') + m
 function J(r) { return r.json(); }
 bridge.createServer({ port: 0, p2pCloudConfig: Object.assign({}, hs.CLOUDS.easy4ip, { server: '127.0.0.1', port: 18800 }) }).then(function (s) {
   var base = 'http://127.0.0.1:' + s.port, token;
-  return fetch(base + '/api/session', { method: 'POST', body: JSON.stringify({ mode: 'p2p', serial: '2101011696002410', user: 'admin', pass: 'admin123' }) }).then(J).then(function (j) {
+  return fetch(base + '/api/session', { method: 'POST', body: JSON.stringify({ mode: 'p2p', serial: 'TESTINSTAON00001', user: 'admin', pass: 'admin123' }) }).then(J).then(function (j) {
     token = j.token; return fetch(base + '/api/info?token=' + token).then(J);
   }).then(function (j) {
     check(j.ok && j.info.transport === 'rtsp' && /RTSP port 25004/.test(j.info.via), 'falls back to RTSP on moved port: ' + (j.ok ? j.info.via : j.error));

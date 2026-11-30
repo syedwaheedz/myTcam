@@ -138,7 +138,7 @@ python3 tools/test-ui.py /tmp/ui 2560x1080   # drives the app with remote keys a
 
 # InstaOn: simulated cloud + recorder (relays to fake-dvr), optional --loss 0.05 --auth --no-direct
 node tools/fake-p2p.js
-node tools/p2p-probe.js 2101011696002410 --pass admin123 --server 127.0.0.1:18800
+node tools/p2p-probe.js TESTINSTAON00001 --pass admin123 --server 127.0.0.1:18800
 node tools/bridge.js --port 8724 --p2p-test-server 127.0.0.1:18800 && python3 tools/test-ui-p2p.py
 
 # Build the installable package

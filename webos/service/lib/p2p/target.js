@@ -8,8 +8,10 @@ var net = require('net');
 var dhip = require('./dhip');
 var RtspClient = require('../rtsp').RtspClient;
 var dvrip = require('./dvrip');
+// The login formula is built into dvrip.js, so no device-specific sample file is bundled.
+// A capture file can still be supplied via MYTCAM_LOGIN_SAMPLES to support an unusual firmware.
 var SAMPLES = null;
-try { SAMPLES = process.env.MYTCAM_LOGIN_SAMPLES ? JSON.parse(require('fs').readFileSync(process.env.MYTCAM_LOGIN_SAMPLES, 'utf8')) : require('./login-samples.json'); } catch (e) { /* only present in builds for this recorder */ }
+try { if (process.env.MYTCAM_LOGIN_SAMPLES) SAMPLES = JSON.parse(require('fs').readFileSync(process.env.MYTCAM_LOGIN_SAMPLES, 'utf8')); } catch (e) { SAMPLES = null; }
 var SDK_PORT = 25001; // the DVR port gCMOB opens over InstaOn (seen in the capture)
 
 function P2PTarget(cfg, log) {

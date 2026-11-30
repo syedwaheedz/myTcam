@@ -25,7 +25,7 @@ with sync_playwright() as p:
     check(mode == 'p2p', 'add form defaults to InstaOn (%s)' % mode)
     check(page.evaluate("() => getComputedStyle(document.querySelector('input[name=host]').parentElement).display") == 'none', 'IP fields hidden in InstaOn mode')
     page.fill('input[name=name]', 'ARComplex')
-    page.fill('input[name=serial]', '2101011696002410')
+    page.fill('input[name=serial]', 'TESTINSTAON00001')
     page.fill('input[name=pass]', 'admin123')
     page.screenshot(path=f'{OUT}/01-form-instaon.png')
     page.click('#btn-test')

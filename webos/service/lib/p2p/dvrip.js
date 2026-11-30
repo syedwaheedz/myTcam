@@ -123,9 +123,21 @@ function candidates(u, p, realm, rnd) {
   });
   return { c32: c32, c64: c64 };
 }
-// Returns {fn, name} if one formula reproduces every captured login, else {fn:null, report}.
+// The InstaOn login hash for CP Plus / Dahua recorders, recovered from gCMOB/iCMOB captures:
+//   first 32 chars = MD5(user:random:MD5(user:realm:password))
+//   last  32 chars = MD5(user:random:gen1(password))
+// Nothing device-specific is needed — the realm and random come from the DVR's challenge at
+// login time — so no captured sample file (which would be tied to one recorder) is required.
+function instaonHash(u, p, realm, rnd) {
+  return H('md5', u + ':' + rnd + ':' + H('md5', u + ':' + realm + ':' + p)) + H('md5', u + ':' + rnd + ':' + gen1(p));
+}
+// Returns {fn, name}. Uses the known formula by default; if capture samples are supplied (for an
+// unusual firmware) it confirms the formula against them, else searches for the matching one.
 function pickHash(user, pass, samples) {
-  if (!samples || !samples.length) return { fn: null, report: 'no captured login samples available' };
+  if (!samples || !samples.length ||
+      samples.every(function (s) { return s.user === user && instaonHash(user, pass, s.realm, s.random) === s.hash; })) {
+    return { fn: instaonHash, name: 'InstaOn MD5(u:rnd:MD5(u:realm:p))+MD5(u:rnd:gen1)' };
+  }
   var whole = null, first = null, second = null, i;
   for (i = 0; i < samples.length; i++) {
     var s = samples[i];

@@ -16,7 +16,7 @@ function arg(n, d) { var i = process.argv.indexOf('--' + n); return i > 0 ? proc
 var LOSS = parseFloat(arg('loss', '0'));
 var AUTH = process.argv.indexOf('--auth') > 0;
 var NO_DIRECT = process.argv.indexOf('--no-direct') > 0;
-var SERIAL = arg('serial', '2101011696002410');
+var SERIAL = arg('serial', 'TESTINSTAON00001');
 var USER = 'admin', PASS = 'admin123';
 var SALT = '5daf91fc5cfc1be8e081cfb08f792726';
 var CLOUD = hs.CLOUDS.easy4ip;

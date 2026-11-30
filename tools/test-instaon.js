@@ -20,7 +20,7 @@ function stream(base, token, msg, seconds, file) {
 }
 bridge.createServer({ port: 0, p2pCloudConfig: cloud }).then(function (s) {
   var base = 'http://127.0.0.1:' + s.port, token;
-  function session(pass) { return fetch(base + '/api/session', { method: 'POST', body: JSON.stringify({ mode: 'p2p', serial: '2101011696002410', user: 'admin', pass: pass }) }).then(J); }
+  function session(pass) { return fetch(base + '/api/session', { method: 'POST', body: JSON.stringify({ mode: 'p2p', serial: 'TESTINSTAON00001', user: 'admin', pass: pass }) }).then(J); }
   return session('admin123').then(function (j) {
     check(j.ok, 'InstaOn session created'); token = j.token;
     return fetch(base + '/api/info?token=' + token).then(J);
