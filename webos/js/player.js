@@ -257,5 +257,19 @@
     if (this.ctx) { try { this.ctx.close(); } catch (e) { /* ignore */ } this.ctx = null; this.gain = null; this.nextAudio = 0; }
   };
 
+  // Stop streaming but KEEP the video on its last decoded frame (don't clear src). Used by the
+  // grid cycler so a tile keeps showing a still image after its turn, while the decoder is freed.
+  // Capturing a hardware-decoded video to a canvas returns black on many TVs, so the frozen
+  // <video> element itself is the thumbnail.
+  StreamPlayer.prototype.freeze = function () {
+    this.closed = true;
+    clearInterval(this.timer);
+    clearTimeout(this.reconnectTimer);
+    if (this.ws) { var w = this.ws; this.ws = null; try { w.close(); } catch (e) { /* ignore */ } }
+    try { if (this.ms && this.ms.readyState === 'open') this.ms.endOfStream(); } catch (e) { /* ignore */ }
+    try { this.video.pause(); } catch (e) { /* ignore */ }
+    if (this.ctx) { try { this.ctx.close(); } catch (e) { /* ignore */ } this.ctx = null; this.gain = null; this.nextAudio = 0; }
+  };
+
   global.StreamPlayer = StreamPlayer;
 })(window);
