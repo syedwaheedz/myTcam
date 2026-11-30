@@ -132,7 +132,7 @@ h3 { font-size: 0.82rem; margin: 1.3rem 0 0.55rem; color: var(--faint); font-wei
 .tile .state { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 0.82rem; text-align: center; padding: 0.8rem; }
 .tile .state.nocam { color: var(--faint); }
 .tile .state.nocam::before { content: "⃠"; display: block; font-size: 1.6rem; margin-bottom: .3rem; opacity: .6; }
-.tile.live-on::after { content: "● LIVE"; position: absolute; top: .5rem; left: .6rem; font-size: .62rem; font-weight: 800; letter-spacing: 1px; color: #fff; background: rgba(255, 59, 92, .9); padding: .16rem .44rem; border-radius: 999px; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+.tile.live-on::after { content: "● LIVE"; position: absolute; top: .5rem; left: .6rem; font-size: .62rem; font-weight: 800; letter-spacing: 1px; color: #fff; background: rgba(47, 210, 122, .92); padding: .16rem .44rem; border-radius: 999px; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
 .tile.empty { cursor: default; background: transparent; border-color: transparent; }
 .tile.nocam { cursor: default; background: #090c12; }
 .tile.focused { border-color: var(--focus); box-shadow: 0 0 0 2px var(--focus), 0 0 1.6rem rgba(61,123,255,.4); z-index: 2; }

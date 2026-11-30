@@ -169,7 +169,8 @@ function createServer(opts) {
       }
 
       if (p === '/api/snapshot') {
-        if (dev.p2p) return send(res, 501, { ok: false, error: 'Snapshots are not available over InstaOn; the grid uses live video instead.' });
+        // Works over InstaOn too: the DVR's HTTP snapshot.cgi is reachable on the forwarded
+        // port 80, which lets the grid show JPEG thumbnails (TVs can't render many live videos).
         return dev.snapshot(parseInt(q.ch || '1', 10)).then(function (r) {
           res.writeHead(200, { 'Content-Type': r.headers['content-type'] || 'image/jpeg', 'Content-Length': r.body.length, 'Cache-Control': 'no-store' });
           res.end(r.body);

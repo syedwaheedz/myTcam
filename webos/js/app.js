@@ -334,107 +334,52 @@
   });
 
   // ---------------- Live grid ----------------
-  var gridState = { tiles: [], timers: [], players: [], workers: [], paused: false };
-
-  function stopThumbnailWorkers(freeze) {
-    gridState.workers.forEach(function (w) {
-      w.dead = true;
-      if (w.player) { try { freeze ? w.player.freeze() : w.player.stop(); } catch (e) { /* ignore */ } }
-    });
-    gridState.workers = [];
-  }
+  var gridState = { tiles: [], timers: [], players: [], paused: false };
 
   function stopGrid() {
     gridState.timers.forEach(clearTimeout);
     gridState.timers = [];
     gridState.players.forEach(function (p) { p.stop(); });
     gridState.players = [];
-    stopThumbnailWorkers();
     gridState.tiles.forEach(function (t) { t.dead = true; });
     gridState.tiles = [];
   }
 
-  // P2P thumbnail grid: a TV can only hardware-decode a couple of H.265 streams at once, so
-  // instead of playing every tile live, a small pool of decoders cycles through the tiles.
-  // Each tile has its own <video>: the cycler streams into it for a few seconds (live motion),
-  // then freezes it on its last frame and moves on. All tiles keep showing a real picture while
-  // only a couple decode at a time. (We can't snapshot to a canvas — a TV's hardware-decoded
-  // frame reads back black.) Tapping a tile opens the full live stream.
-  function startThumbnailGrid(dev, chans, grid) {
-    var POOL = 2, LIVE_MS = 3000, GAP_MS = 120;
-    var tiles = [];
-    chans.forEach(function (c) {
-      if (dev.noCam.indexOf(c.id) >= 0) return;
-      var t = grid.querySelector('.tile[data-ch="' + c.id + '"]');
-      if (t && $('video.thumb', t)) tiles.push({ ch: c.id, tile: t });
-    });
-    if (!tiles.length) return;
-    var qi = 0;
-    function nextSlot() { var s = tiles[qi % tiles.length]; qi++; return s; }
-    for (var w = 0; w < Math.min(POOL, tiles.length); w++) makeWorker();
-    function makeWorker() {
-      var worker = { player: null, dead: false };
-      gridState.workers.push(worker);
-      function run() {
-        if (worker.dead) return;
-        var slot = nextSlot(), ch = slot.ch, tile = slot.tile;
-        var video = $('video.thumb', tile);
-        if (!video) { var g = setTimeout(run, GAP_MS); gridState.timers.push(g); return; }
-        var pl = new StreamPlayer(video, { mode: 'live', giveUpNoVideo: 9000 });
-        pl.audioMuted = true; // the grid is silent; audio is a per-camera choice in full screen
-        worker.player = pl;
-        var done = false, t1 = null;
-        function finish(ok) {
-          if (done) return; done = true;
-          clearTimeout(t1);
-          if (ok) { try { pl.freeze(); } catch (e) { /* ignore */ } }           // keep the last frame
-          else {
-            try { pl.stop(); } catch (e) { /* ignore */ }
-            if (tile && dev.noCam.indexOf(ch) < 0) {
-              dev.noCam.push(ch); tile.classList.add('nocam');
-              var st = $('.state', tile); if (st) { st.style.display = ''; st.className = 'state nocam'; st.textContent = 'No camera'; }
-            }
-          }
-          if (!worker.dead) { var nt = setTimeout(run, GAP_MS); gridState.timers.push(nt); }
-        }
-        pl.on('playing', function () {
-          tile.classList.add('live-on');
-          var st = $('.state', tile); if (st) st.style.display = 'none';
-          t1 = setTimeout(function () { finish(true); }, LIVE_MS); gridState.timers.push(t1);
-        });
-        pl.on('novideo', function () { finish(false); });
-        t1 = setTimeout(function () { finish(!!video.videoWidth); }, 12000); gridState.timers.push(t1);
-        session(dev).then(function (tok) { if (!worker.dead) pl.start(bridge.base, { token: tok, ch: ch, sub: 1 }); }, function () { finish(false); });
-      }
-      run();
-    }
-  }
-
-  function snapshotLoop(tile, dev, ch, img, stateEl) {
-    var stopped = false;
+  function snapshotLoop(tile, dev, ch, img, stateEl, interval, detectEmpty) {
     tile.dead = false;
-    function next(delay) {
-      gridState.timers.push(setTimeout(load, delay));
+    var every = (interval || settings.snapInterval || 2) * 1000;
+    function next(delay) { gridState.timers.push(setTimeout(load, delay)); }
+    function putImg(url, revokable) {
+      var old = img.getAttribute('src');
+      img.src = url; stateEl.style.display = 'none';
+      if (img.parentNode) img.parentNode.classList.add('live-on'); // green = feed is up
+      if (revokable && old && old.indexOf('blob:') === 0) setTimeout(function () { URL.revokeObjectURL(old); }, 200);
     }
+    function markEmpty() {
+      img.removeAttribute('src');
+      if (img.parentNode) img.parentNode.classList.remove('live-on');
+      stateEl.style.display = ''; stateEl.className = 'state nocam'; stateEl.textContent = 'No camera';
+    }
+    function markFail(msg) { stateEl.style.display = ''; stateEl.className = 'state'; stateEl.textContent = msg || 'No picture'; }
     function load() {
-      if (tile.dead || stopped) return;
+      if (tile.dead) return;
+      if (gridState.paused) { next(500); return; } // paused: keep the last frame, check back
       session(dev).then(function (t) {
-        var n = new Image();
-        n.onload = function () {
+        var url = bridge.base + '/api/snapshot?token=' + t + '&ch=' + ch + '&_=' + Date.now();
+        if (!detectEmpty) {
+          var n = new Image();
+          n.onload = function () { if (tile.dead) return; putImg(n.src); next(every); };
+          n.onerror = function () { if (tile.dead) return; markFail(); next(Math.max(5000, every)); };
+          n.src = url; return;
+        }
+        // P2P: a channel with no camera returns a tiny black placeholder (~3.5 KB); a real
+        // camera is larger. Flag the small ones as "No camera" (real cameras are never flagged).
+        fetch(url).then(function (r) { if (!r.ok) throw new Error('http'); return r.blob(); }).then(function (b) {
           if (tile.dead) return;
-          img.src = n.src; stateEl.style.display = 'none';
-          next(settings.snapInterval * 1000);
-        };
-        n.onerror = function () {
-          if (tile.dead) return;
-          stateEl.style.display = ''; stateEl.textContent = 'No picture';
-          next(Math.max(5000, settings.snapInterval * 1000));
-        };
-        n.src = bridge.base + '/api/snapshot?token=' + t + '&ch=' + ch + '&_=' + Date.now();
-      }, function (e) {
-        stateEl.textContent = e.message;
-        next(8000);
-      });
+          if (b.size < 4000) { markEmpty(); next(Math.max(8000, every)); }
+          else { putImg(URL.createObjectURL(b), true); next(every); }
+        }).catch(function () { if (tile.dead) return; markFail(); next(Math.max(5000, every)); });
+      }, function (e) { markFail(e.message); next(8000); });
     }
     load();
   }
@@ -472,15 +417,20 @@
       dev.noCam = dev.noCam || [];
       var self = this;
       // IP cameras: show live on small layouts, else periodic snapshots. P2P: thumbnail cycling.
+      // The grid uses JPEG snapshots (refreshing images), not live video: a TV can only render
+      // one or two video planes, so many live tiles stay black. P2P and IP cameras both fetch
+      // /api/snapshot; live full-motion is in the full-screen view. (IP cameras can still opt
+      // into live tiles on small layouts.)
       var ipLive = !isP2P && settings.gridMode === 'live' && layout <= 4;
+      // Over the relay, snapshots are serialised, so refresh a bit slower on bigger layouts.
+      var snapEvery = isP2P ? Math.max(2, Math.ceil(layout / 4)) : (settings.snapInterval || 2);
       var html = '';
       for (var i = 0; i < layout; i++) {
         var c = slice[i];
         if (!c) { html += '<div class="tile empty"></div>'; continue; }
-        var dead = dev.noCam.indexOf(c.id) >= 0;
-        var inner = dead ? '' : (isP2P ? '<video class="thumb" muted playsinline></video>' : (ipLive ? '<video muted autoplay playsinline></video>' : '<img alt="">'));
-        html += '<div class="tile' + (dead ? ' nocam' : '') + '" data-focus data-ch="' + c.id + '">' + inner +
-          '<div class="state' + (dead ? ' nocam' : '') + '">' + (dead ? 'No camera' : 'Loading…') + '</div>' +
+        var inner = ipLive ? '<video muted autoplay playsinline></video>' : '<img alt="">';
+        html += '<div class="tile" data-focus data-ch="' + c.id + '">' + inner +
+          '<div class="state">Loading…</div>' +
           '<div class="label"><span>' + esc(c.name) + '</span><span class="muted">CH ' + c.id + '</span></div></div>';
       }
       grid.innerHTML = html;
@@ -488,12 +438,7 @@
         var ch = +tile.getAttribute('data-ch');
         var tileObj = {};
         gridState.tiles.push(tileObj);
-        var dead = dev.noCam.indexOf(ch) >= 0;
-        tile.addEventListener('click', function () {
-          if (dead) { dev.noCam = dev.noCam.filter(function (x) { return x !== ch; }); self.render(true); return; } // re-probe
-          show('player', { id: dev.id, ch: ch });
-        });
-        if (dead || isP2P) return; // P2P tiles are driven by the thumbnail cycler below
+        tile.addEventListener('click', function () { show('player', { id: dev.id, ch: ch }); });
         if (ipLive) {
           var stateEl = $('.state', tile);
           var pl = new StreamPlayer($('video', tile), { mode: 'live' });
@@ -501,17 +446,15 @@
           pl.on('status', function (s) { stateEl.style.display = ''; stateEl.textContent = s; });
           pl.on('error', function (s) { stateEl.style.display = ''; stateEl.textContent = s; });
           pl.on('playing', function () { stateEl.style.display = 'none'; tile.classList.add('live-on'); });
-          pl.on('unsupported', function (m) { stateEl.style.display = ''; stateEl.textContent = 'This monitor cannot decode ' + m.kind + ' here. Switch Settings → Grid view to Snapshots.'; });
+          pl.on('unsupported', function (m) { stateEl.style.display = ''; stateEl.textContent = 'This monitor cannot decode ' + m.kind + ' here.'; });
           session(dev).then(function (t) { pl.start(bridge.base, { token: t, ch: ch, sub: 1 }); });
           gridState.players.push(pl);
         } else {
-          snapshotLoop(tileObj, dev, ch, $('img', tile), $('.state', tile));
+          snapshotLoop(tileObj, dev, ch, $('img', tile), $('.state', tile), snapEvery, isP2P);
         }
       });
-      this.thumbCtx = { dev: dev, slice: slice, grid: grid, isP2P: isP2P };
       var playBtn = $('#btn-grid-play');
       if (playBtn) playBtn.textContent = gridState.paused ? '▶' : '⏸';
-      if (isP2P && !gridState.paused) startThumbnailGrid(dev, slice, grid);
       var focusCh = returning && p.lastCh ? '[data-ch="' + p.lastCh + '"]' : '.tile[data-ch]';
       Nav.first(focusCh);
     },
@@ -551,12 +494,10 @@
     });
   });
   $('#btn-grid-play').addEventListener('click', function () {
+    // The snapshot loops check gridState.paused: paused keeps the last frame, resume refreshes.
     gridState.paused = !gridState.paused;
     this.textContent = gridState.paused ? '▶' : '⏸';
     this.title = gridState.paused ? 'Resume live' : 'Pause live';
-    var ctx = screens.grid.thumbCtx;
-    if (gridState.paused) stopThumbnailWorkers(true);  // freeze thumbnails on the last frame
-    else if (ctx && ctx.isP2P) startThumbnailGrid(ctx.dev, ctx.slice, ctx.grid); // resume cycling
   });
   $('#btn-prev-page').addEventListener('click', function () { screens.grid.page(-1); Nav.first('#btn-prev-page'); });
   $('#btn-next-page').addEventListener('click', function () { screens.grid.page(1); Nav.first('#btn-next-page'); });
