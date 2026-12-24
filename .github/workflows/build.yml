@@ -24,6 +24,9 @@ jobs:
       - name: Syntax-check JavaScript
         run: find webos/service tools -name '*.js' -print0 | xargs -0 -t -n1 node --check
 
+      - name: Alarm tests
+        run: node tools/test-alarms.js
+
       - name: Build .ipk
         run: python3 tools/build-ipk.py
 
