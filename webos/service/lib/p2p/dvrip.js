@@ -210,7 +210,10 @@ Session.prototype.login = function () {
           if (w) { delete self.waiting[o.TransactionID]; w(o); }
           return;
         }
-        if (f.cmd === 0xb8 && self._names) { var n = self._names; self._names = null; n(f.body.toString('utf8').split('&&')); }
+        if (f.cmd === 0xb8 && self._names) { var n = self._names; self._names = null; n(f.body.toString('utf8').split('&&')); return; }
+        // Anything else the DVR sends on the main connection (alarm pushes, JSON replies...)
+        // goes to listeners such as lib/alarms.js.
+        if (stage === 3 && f.cmd !== 0xb1) self.emit('frame', f);
       });
       c.send(loginHeader(0, LOGIN_TAIL1));
     });
@@ -225,6 +228,12 @@ Session.prototype.request = function (fields, ms) {
     self.waiting[tid] = function (o) { clearTimeout(t); resolve(o); };
     self.conn.send(cmd.head, cmd.body);
   });
+};
+
+// Send a ready-made frame on the main connection (used by lib/alarms.js).
+Session.prototype.sendRaw = function (head, body) {
+  if (!this.conn || this.closed) throw new Error('not logged in to the DVR');
+  this.conn.send(head, body);
 };
 
 Session.prototype.channelNames = function () {
