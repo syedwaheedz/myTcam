@@ -1,20 +1,37 @@
 name: release
 
-# Publish a GitHub Release with the built artifacts when a version tag is pushed.
-#   git tag v1.6.0 && git push origin v1.6.0
+# Publishes a GitHub Release with the webOS .ipk and Android .apk:
+#  * after every merge to main, once the "build" workflow has passed on that commit:
+#      - a new version (webos/appinfo.json) gets its own release, tag v<version>
+#      - the "main-latest" pre-release is replaced with this build, so the newest
+#        build of main is always downloadable even without a version bump
+#  * when a v* tag is pushed by hand (git tag v1.7.0 && git push origin v1.7.0)
+#  * workflow_dispatch: builds only, uploads the files as a run artifact
 on:
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+    branches: [main]
   push:
     tags: ['v*']
   workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   release:
+    # After a merge: only when the build passed, and only for pushes to main (not PR builds).
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
@@ -73,12 +90,30 @@ jobs:
             dist/*.apk
           if-no-files-found: warn
 
-      - name: Publish Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          fail_on_unmatched_files: false
-          files: |
-            dist/*.ipk
-            dist/*.apk
+      - name: Publish release
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -e
+          FILES=$(ls dist/*.ipk dist/*.apk 2>/dev/null || true)
+          [ -n "$FILES" ] || { echo "No build files to publish"; exit 1; }
+          VERSION=$(python3 -c "import json; print(json.load(open('webos/appinfo.json'))['version'])")
+          if [ "$GITHUB_EVENT_NAME" = push ]; then TAG="$GITHUB_REF_NAME"; else TAG="v$VERSION"; fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+            if [ "$GITHUB_EVENT_NAME" = push ]; then gh release upload "$TAG" $FILES --clobber; fi
+          else
+            echo "Creating release $TAG at $SHA"
+            gh release create "$TAG" $FILES --target "$SHA" --title "$TAG" --generate-notes
+          fi
+
+          # Rolling pre-release with the newest build of main.
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            gh release delete main-latest --cleanup-tag --yes 2>/dev/null || true
+            gh release create main-latest $FILES --target "$SHA" --prerelease --latest=false \
+              --title "Latest build from main ($VERSION, ${SHA:0:7})" \
+              --notes "Built automatically from main at ${SHA:0:7} after its checks passed. Replaced on every merge. For a fixed version, use the v$VERSION release."
+          fi

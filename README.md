@@ -85,6 +85,8 @@ The library is `webos/service/lib/alarms.js`; later steps (an always-on watcher 
 
 ## Install on the monitor
 
+The installable files are on the repository's **Releases** page. Every merge to main publishes them automatically once the build passes: a `v<version>` release when the version in `webos/appinfo.json` changes, and a **main-latest** pre-release that always holds the newest build of main.
+
 Apps outside the LG Content Store are installed with LG's free **Developer Mode**.
 
 1. **Create an LG developer account** at <https://webostv.developer.lge.com> (Sign in → Create account).
