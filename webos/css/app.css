@@ -264,7 +264,13 @@ body.immersive #rail { display: none; }
 .empty-state b { color: var(--text); font-size: 1.1rem; }
 
 #screen-clip { background: #000; }
-#clip-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+#clip-video, #clip-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+#clip-image { display: none; }
+#screen-clip.photo #clip-image { display: block; }
+#screen-clip.photo #clip-video, #screen-clip.photo #btn-clip-replay { display: none; }
+.form-note { margin: -.2rem 0 .6rem; font-size: .85rem; line-height: 1.4; }
+#rules-form[data-ai="0"] [data-ai="1"] { display: none; }
+.tag.ai { color: #b9a6ff; background: rgba(124,92,255,.16); }
 
 /* Rules form */
 #rules-form h3 { margin-top: 1rem; }

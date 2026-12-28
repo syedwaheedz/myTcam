@@ -2,7 +2,7 @@
 'use strict';
 // Fake Dahua / CP Plus recorder for testing: RTSP (digest auth, RTP over TCP) + HTTP CGI.
 // Channel 1 = H.264, channel 2 = H.265, others = H.264. Needs ffmpeg to generate test clips.
-//   node tools/fake-dvr.js [--rtsp 8554] [--http 8080] [--user admin] [--pass admin123]
+//   node tools/fake-dvr.js [--rtsp 8554] [--http 8080] [--user admin] [--pass admin123] [--snapshot picture.jpg]
 
 var net = require('net');
 var http = require('http');
@@ -34,7 +34,8 @@ var clips = {
   H264: gen('test.h264', SRC.concat(['-c:v', 'libx264', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-g', '25', '-bf', '0', '-x264-params', 'aud=1', '-f', 'h264'])),
   H265: gen('test.h265', SRC.concat(['-c:v', 'libx265', '-pix_fmt', 'yuv420p', '-g', '25', '-bf', '0', '-x265-params', 'aud=1:log-level=error:repeat-headers=1', '-f', 'hevc']))
 };
-var jpeg = gen('snap.jpg', ['-f', 'lavfi', '-i', 'testsrc2=size=704x576', '-frames:v', '1']);
+// --snapshot <file.jpg>: answer snapshot requests with your own picture (to try myTcam detection)
+var jpeg = arg('snapshot', '') ? fs.readFileSync(arg('snapshot', '')) : gen('snap.jpg', ['-f', 'lavfi', '-i', 'testsrc2=size=704x576', '-frames:v', '1']);
 
 function splitNals(buf) {
   var out = [], i = 0, start = -1;

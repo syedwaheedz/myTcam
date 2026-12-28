@@ -14,7 +14,7 @@ var P2PTarget = require('./p2p/target');
 var p2pHandshake = require('./p2p/handshake');
 var Watcher = require('./watch').Watcher;
 
-var VERSION = '1.7.0';
+var VERSION = '1.8.0';
 var MAX_BUFFERED = 4 * 1024 * 1024;
 
 var MIME = { '.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };

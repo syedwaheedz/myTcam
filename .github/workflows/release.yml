@@ -36,6 +36,10 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
 
+      # myTcam's own person/vehicle detection model ships inside the app (checked by checksum)
+      - name: Download the detection model
+        run: node tools/fetch-model.js
+
       - name: Build .ipk (webOS)
         run: python3 tools/build-ipk.py
 

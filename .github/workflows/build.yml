@@ -30,6 +30,12 @@ jobs:
       - name: Alert watcher tests
         run: node tools/test-watch.js
 
+      - name: Download the detection model
+        run: node tools/fetch-model.js
+
+      - name: Detection tests
+        run: node tools/test-ai.js
+
       - name: Build .ipk
         run: python3 tools/build-ipk.py
 
