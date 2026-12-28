@@ -134,9 +134,9 @@ fakeApi().then(function (api) {
       }
     }).then(function () {
       var tg = got.telegram, wa = got.whatsapp;
-      var tgVideo = tg.filter(function (t) { return /sendVideo$/.test(t.url); })[0] || tg[0];
-      check(tg.length >= 1 && tgVideo.url.indexOf('/tg/bot123:SECRET/') === 0 && /Shutter \(ARComplex\)/.test(tgVideo.text) && /name="chat_id"\r\n\r\n42/.test(tgVideo.text),
-        'Telegram got the alert (' + (tgVideo ? tgVideo.url.split('/').pop() : 'none') + ') with camera, recorder and chat');
+      var tgFirst = tg[0];
+      check(tg.length >= 1 && tgFirst.url.indexOf('/tg/bot123:SECRET/') === 0 && /Shutter \(ARComplex\)/.test(tgFirst.text) && (/"chat_id":"42"/.test(tgFirst.text) || /name="chat_id"\r\n\r\n42/.test(tgFirst.text)),
+        'Telegram got the alert at once (' + (tgFirst ? tgFirst.url.split('/').pop() : 'none') + ') with camera, recorder and chat');
       if (dhav) check(tg.some(function (t) { return /sendVideo$/.test(t.url) && t.size > 20000; }), 'Telegram got the clip as a video');
       var tmpl = wa.filter(function (w) { return /"type":"template"/.test(w.text); })[0];
       check(tmpl && tmpl.auth === 'Bearer WATOKEN' && /"to":"919800000000"/.test(tmpl.text) && /"name":"cam_alert"/.test(tmpl.text) && /Shutter \(ARComplex\)/.test(tmpl.text),
@@ -147,7 +147,7 @@ fakeApi().then(function (api) {
       var before = got.telegram.length;
       return postJ(base, '/api/watch/test', {}).then(function (j) {
         check(j.ok && j.event.alert && j.event.test, 'test alert created');
-        return wait(dhav ? 7000 : 2000);
+        return wait(dhav ? 7000 : 3000);
       }).then(function () {
         check(got.telegram.slice(before).some(function (t) { return /\[TEST\]/.test(t.text); }), 'test alert reaches Telegram');
       });

@@ -960,8 +960,8 @@
     if (ev.alert) tags.push('<i class="tag hot">Alert</i>');
     if (ev.cooledDown) tags.push('<i class="tag">Repeat</i>');
     if (ev.clip) tags.push('<i class="tag ok">▶ Clip</i>');
-    else if (ev.alert && !ev.sent.length && !ev.errors.length) tags.push('<i class="tag">Saving…</i>');
-    (ev.sent || []).forEach(function (x) { tags.push('<i class="tag ok">Sent: ' + esc(x === 'telegram' ? 'Telegram' : 'WhatsApp') + '</i>'); });
+    else if (ev.alert && Date.now() - new Date(ev.at).getTime() < 60000 && !(ev.errors || []).some(function (x) { return /^clip/.test(x); })) tags.push('<i class="tag">Saving clip…</i>');
+    (ev.sent || []).forEach(function (x) { if (x === 'telegram' || x === 'whatsapp') tags.push('<i class="tag ok">Sent: ' + (x === 'telegram' ? 'Telegram' : 'WhatsApp') + '</i>'); });
     if (ev.errors && ev.errors.length) tags.push('<i class="tag err" title="' + esc(ev.errors.join('; ')) + '">Not sent</i>');
     return '<button class="ev' + (ev.alert ? ' alert' : '') + '" data-focus data-ev="' + esc(ev.id) + '">' +
       '<span class="ev-thumb">' + thumb + '</span>' +

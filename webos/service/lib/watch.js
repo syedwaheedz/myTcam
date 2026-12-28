@@ -298,31 +298,45 @@ Watcher.prototype.test = function (recorderId, channel) {
   return this._onAlarm(rec, raw, true);
 };
 
+// The alert goes out at once (seconds matter); the clip follows when it is saved.
 Watcher.prototype._handleAlert = function (rec, ev) {
   var self = this;
   var secs = this.rules.clipSeconds;
   var clipFile = path.join(this.clipDir, ev.id + '.mp4');
   var snapFile = path.join(this.clipDir, ev.id + '.jpg');
+  var text = this._text(ev);
+  var first = this._send(ev, { text: text });
   var snapP = rec.cfg ? this._snapshot(rec, ev.channel, snapFile).then(function () { ev.snapshot = true; }, function (e) { self.log('snapshot: ' + e.message); }) : Promise.resolve();
   var clipP = rec.cfg && secs > 0 ? this.recordClip(rec, ev.channel, secs, clipFile).then(function (n) { ev.clip = true; ev.clipBytes = n; }, function (e) { ev.errors.push('clip: ' + e.message); }) : Promise.resolve();
-  return Promise.all([snapP, clipP]).then(function () {
+  return Promise.all([first, snapP, clipP]).then(function () {
     self._updateEvent(ev);
     self._pruneClips();
-    return self._send(ev, ev.clip ? clipFile : null, ev.snapshot ? snapFile : null);
+    if (!ev.clip && !ev.snapshot) return;
+    return self._send(ev, { text: (ev.clip ? '▶ Clip: ' : '') + text, clip: ev.clip ? clipFile : null, snapshot: ev.snapshot ? snapFile : null, clipOnly: true });
   }).then(function () { self._updateEvent(ev); });
 };
 
-Watcher.prototype._send = function (ev, clip, snap) {
+Watcher.prototype._text = function (ev) {
+  var when = localTime(new Date(ev.at), this.rules.tzOffsetMin);
+  return (ev.test ? '[TEST] ' : '') + ev.label + ' — ' + ev.camera + (ev.recorder ? ' (' + ev.recorder + ')' : '') + ' at ' + when;
+};
+
+// msg: { text, clip, snapshot, clipOnly }. The first call sends the alert; a clipOnly call sends the media.
+Watcher.prototype._send = function (ev, msg) {
   var self = this;
   var when = localTime(new Date(ev.at), this.rules.tzOffsetMin);
-  var text = (ev.test ? '[TEST] ' : '') + ev.label + ' — ' + ev.camera + (ev.recorder ? ' (' + ev.recorder + ')' : '') + ' at ' + when;
   var jobs = [];
   var t = this.notifyCfg.telegram, w = this.notifyCfg.whatsapp, base = this.opts.notifyBase || {};
-  if (t.enabled) jobs.push(notify.telegram(t, { text: text, clip: clip, snapshot: snap }, base.telegram)
-    .then(function () { ev.sent.push('telegram'); }, function (e) { ev.errors.push(e.message); }));
-  if (w.enabled) jobs.push(notify.whatsapp(w, { text: text, clip: clip, params: [ev.camera + (ev.recorder ? ' (' + ev.recorder + ')' : ''), ev.label, when] }, base.whatsapp)
-    .then(function () { ev.sent.push('whatsapp'); }, function (e) { ev.errors.push(e.message); }));
-  return Promise.all(jobs).then(function () { if (ev.errors.length) self.log('alert ' + ev.id + ': ' + ev.errors.join('; ')); });
+  function ok(ch) { if (ev.sent.indexOf(ch) < 0) ev.sent.push(ch); }
+  if (t.enabled) jobs.push(notify.telegram(t, { text: msg.text, clip: msg.clip, snapshot: msg.snapshot }, base.telegram)
+    .then(function () { ok(msg.clipOnly ? 'telegram clip' : 'telegram'); }, function (e) { ev.errors.push(e.message); }));
+  if (w.enabled && (!msg.clipOnly || msg.clip)) jobs.push(notify.whatsapp(w, { text: msg.text, clip: msg.clip, clipOnly: msg.clipOnly,
+    params: [ev.camera + (ev.recorder ? ' (' + ev.recorder + ')' : ''), ev.label, when] }, base.whatsapp)
+    .then(function () { ok(msg.clipOnly ? 'whatsapp clip' : 'whatsapp'); }, function (e) { ev.errors.push(e.message); }));
+  return Promise.all(jobs).then(function () {
+    if (!msg.clipOnly) self._updateEvent(ev);
+    if (ev.errors.length) self.log('alert ' + ev.id + ': ' + ev.errors.join('; '));
+  });
 };
 
 Watcher.prototype._snapshot = function (rec, ch, file) {
@@ -345,7 +359,7 @@ Watcher.prototype.recordClip = function (rec, ch, seconds, file) {
       var parts = [], init = null, done = false, stopAt = null;
       function finish(err) {
         if (done) return; done = true;
-        clearTimeout(guard);
+        clearTimeout(guard); clearTimeout(startGuard);
         try { client.close(); } catch (e) { /* ignore */ }
         if (err && !parts.length) return reject(err);
         if (!init || !parts.length) return reject(err || new Error('no video'));
@@ -354,7 +368,9 @@ Watcher.prototype.recordClip = function (rec, ch, seconds, file) {
         resolve(buf.length);
       }
       var guard = setTimeout(function () { finish(new Error('camera did not send video in time')); }, (seconds + 20) * 1000);
+      var startGuard = setTimeout(function () { if (!init) finish(new Error('camera did not start streaming within 15 s')); }, 15000);
       client.on('ready', function (r) {
+        clearTimeout(startGuard);
         var mux = new Remuxer(r.kind, r.paramSets);
         mux.on('init', function (i) { if (!init) init = i.data; });
         mux.on('segment', function (seg) {

@@ -86,8 +86,8 @@ function telegram(cfg, msg, base) {
 // A message that starts a conversation must be an approved template; its body takes
 // three values: {{1}} camera, {{2}} what happened, {{3}} time. Without a template,
 // a plain text is sent, which WhatsApp only delivers within 24 h of the person's last message.
-// The clip is uploaded and sent after the template; WhatsApp delivers it once the person has
-// replied to an alert at least once in the last 24 h.
+// The clip is sent separately (msg.clipOnly) once it is saved; WhatsApp delivers it once the
+// person has replied to an alert at least once in the last 24 h.
 function whatsapp(cfg, msg, base) {
   if (!cfg || !cfg.token || !cfg.phoneId || !cfg.to) return Promise.reject(new Error('WhatsApp token, phone number ID and recipients are needed'));
   var api = (base || 'https://graph.facebook.com/v21.0') + '/' + cfg.phoneId;
@@ -112,16 +112,19 @@ function whatsapp(cfg, msg, base) {
   var results = [];
   return to.reduce(function (chain, number) {
     return chain.then(function () {
+      // msg.clipOnly: the alert already went out; now only the clip follows.
+      if (msg.clipOnly) {
+        return uploadClip().then(function (id) {
+          if (!id) return;
+          return postJson(api + '/messages', { messaging_product: 'whatsapp', to: number, type: 'video', video: { id: id, caption: String(msg.text || p[0] || '').slice(0, 1000) } }, auth)
+            .then(function (r) { results.push(check(r, 'clip to ' + number)); }, function () {});
+        });
+      }
       var body = cfg.template
         ? { messaging_product: 'whatsapp', to: number, type: 'template', template: { name: cfg.template, language: { code: cfg.lang || 'en' },
           components: [{ type: 'body', parameters: [p[0] || '-', p[1] || '-', p[2] || '-'].map(function (t) { return { type: 'text', text: String(t).slice(0, 200) }; }) }] } }
         : { messaging_product: 'whatsapp', to: number, type: 'text', text: { body: String(msg.text || '').slice(0, 1000) } };
-      return postJson(api + '/messages', body, auth).then(function (r) { results.push(check(r, 'message to ' + number)); })
-        .then(uploadClip).then(function (id) {
-          if (!id) return;
-          return postJson(api + '/messages', { messaging_product: 'whatsapp', to: number, type: 'video', video: { id: id, caption: String(p[0] || '') } }, auth)
-            .then(function () {}, function () {});
-        });
+      return postJson(api + '/messages', body, auth).then(function (r) { results.push(check(r, 'message to ' + number)); });
     });
   }, Promise.resolve()).then(function () { return results; });
 }
