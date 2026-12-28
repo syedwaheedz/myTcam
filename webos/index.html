@@ -174,6 +174,7 @@
   <!-- Clip player -->
   <section id="screen-clip" class="screen">
     <video id="clip-video" controls autoplay playsinline muted></video>
+    <img id="clip-image" alt="">
     <div class="overlay">
       <div class="overlay-top">
         <div class="ov-title"><button class="btn ghost small" data-focus data-back title="Back">←</button> <span id="clip-title"></span></div>
@@ -211,6 +212,7 @@
         <label>What counts
           <select data-focus name="types">
             <option value="presence">Movement, people, vehicles, line crossing, intrusion</option>
+            <option value="ai">Only people and vehicles that myTcam itself sees (fewer false alarms)</option>
             <option value="all">Everything the recorder reports (also video loss, tampering, disk errors)</option>
           </select>
         </label>
@@ -227,6 +229,25 @@
             </select>
           </label>
         </div>
+        <h3>myTcam detection <small class="muted" id="ai-state"></small></h3>
+        <p class="muted form-note">myTcam looks at the camera pictures itself, on this device, and tells people and vehicles apart from shadows, rain and animals. Nothing is sent to any outside service.</p>
+        <div class="row">
+          <label>Look for people and vehicles
+            <select data-focus name="aiEnabled"><option value="0">Off</option><option value="1">On</option></select>
+          </label>
+          <label>Alert on
+            <select data-focus name="aiObjects"><option value="all">People and vehicles</option><option value="people">People only</option></select>
+          </label>
+        </div>
+        <div class="row" data-ai="1">
+          <label>Check each camera every
+            <select data-focus name="aiEvery"><option value="2">2 seconds</option><option value="4">4 seconds</option><option value="8">8 seconds</option><option value="15">15 seconds</option></select>
+          </label>
+          <label>How sure
+            <select data-focus name="aiMinScore"><option value="0.45">More alerts</option><option value="0.55">Balanced</option><option value="0.7">Only when very sure</option></select>
+          </label>
+        </div>
+
         <h3>Cameras <small class="muted" id="cam-hint">all cameras</small></h3>
         <div id="cam-chips" class="chips"></div>
 
@@ -261,6 +282,7 @@
       <aside class="help">
         <h3>How alerts work</h3>
         <p>myTcam listens to your recorder's own alarms. Switch on detection in the recorder: <b>Main Menu → Event → Video Detect</b> (motion), and <b>Event → IVS / SMD</b> for people, vehicles and line crossing if your model has them.</p>
+        <p><b>myTcam detection</b> works even if your recorder has no person detection. It checks the cameras you pick (all of them when none is picked) during the alert hours, and sends the picture with a box around what it saw. A camera facing a busy road will see many people, so pick the cameras that face your own space.</p>
         <p>When an alarm matches these rules, myTcam saves a short clip and sends it. Keep myTcam open on a device that stays on, like an Android TV box or an old phone on a charger.</p>
         <h3>Telegram in 2 minutes</h3>
         <p>In Telegram, message <b>@BotFather</b>, send <b>/newbot</b> and copy the token. Then send any message to your new bot, and open <b>@userinfobot</b> to see your chat ID. For a group, add the bot to the group.</p>

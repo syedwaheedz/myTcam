@@ -1,6 +1,8 @@
 'use strict';
 // The watcher: keeps listening to every saved recorder's alarms, keeps an event history,
 // records a short clip when a rule matches, and sends the alert to Telegram / WhatsApp.
+// With "smart detection" on, it also looks for people and vehicles itself (lib/ai), on this
+// device, and treats what it finds like the recorder's own alarms.
 //
 // Files in dataDir:
 //   watch.json   recorders (with their logins), rules, notification settings
@@ -16,6 +18,7 @@ var alarms = require('./alarms');
 var notify = require('./notify');
 var RtspClient = require('./rtsp').RtspClient;
 var Remuxer = require('./remuxer');
+var smart = require('./ai/smart');
 
 var MAX_EVENTS = 500;
 var MAX_CLIPS = 150;
@@ -25,10 +28,15 @@ var DEFAULT_RULES = {
   armed: 'schedule',      // 'always' | 'schedule' | 'off'
   from: '22:00', to: '07:00',
   tzOffsetMin: null,      // minutes east of UTC; the app sends the device's own
-  types: 'presence',      // 'presence' (motion, people, vehicles, intrusion...) | 'all'
+  types: 'presence',      // 'presence' (motion, people, vehicles, intrusion...) | 'ai' (only myTcam's own
+                          // person/vehicle detection) | 'all'
   cameras: [],            // ["<recorderId>:<channel>"]; empty = every camera
   cooldownSec: 120,       // one alert per camera within this time
-  clipSeconds: 10
+  clipSeconds: 10,
+  aiEnabled: false,       // myTcam's own person/vehicle detection, on this device
+  aiObjects: 'all',       // 'people' | 'all' (people and vehicles)
+  aiEvery: 4,             // seconds between checks of each camera
+  aiMinScore: 0.55        // how sure the model must be (0.3..0.9)
 };
 var DEFAULT_NOTIFY = {
   telegram: { enabled: false, token: '', chatId: '' },
@@ -56,6 +64,7 @@ function isArmed(rules, date) {
 function ruleMatches(rules, recorderId, ev, date) {
   if (!isArmed(rules, date)) return false;
   if (ev.action === 'Stop') return false;
+  if (rules.types === 'ai' && ev.source !== 'ai') return false;
   if (rules.types !== 'all' && !ev.presence) return false;
   if (rules.cameras && rules.cameras.length && rules.cameras.indexOf(recorderId + ':' + ev.channel) < 0) return false;
   return true;
@@ -99,6 +108,7 @@ function Watcher(opts) {
   this.events = readJson(path.join(this.dir, 'events.json'), []);
   this.running = {};     // recorderId -> runner
   this.lastAlert = {};   // "rec:ch" -> time
+  this._initSmart();
 }
 util.inherits(Watcher, EventEmitter);
 
@@ -114,11 +124,13 @@ Watcher.prototype._saveEvents = function () {
 Watcher.prototype.start = function () {
   var self = this;
   this.recorders.forEach(function (r) { self._startRecorder(r); });
+  this._syncSmart();
 };
 
 Watcher.prototype.stop = function () {
   var self = this;
   Object.keys(this.running).forEach(function (id) { self._stopRecorder(id); });
+  if (this.smart) this.smart.stop();
 };
 
 // Recorders come from the app (where the user adds them). Only changed ones restart.
@@ -144,8 +156,14 @@ Watcher.prototype.setRules = function (r) {
   out.cooldownSec = Math.max(0, Math.min(3600, parseInt(out.cooldownSec, 10) || 0));
   out.clipSeconds = Math.max(0, Math.min(30, parseInt(out.clipSeconds, 10) || 0));
   if (!Array.isArray(out.cameras)) out.cameras = [];
+  out.aiEnabled = !!out.aiEnabled;
+  if (out.aiObjects !== 'people') out.aiObjects = 'all';
+  out.aiEvery = Math.max(1, Math.min(60, parseInt(out.aiEvery, 10) || 4));
+  out.aiMinScore = Math.max(0.3, Math.min(0.9, parseFloat(out.aiMinScore) || 0.55));
+  if (['presence', 'ai', 'all'].indexOf(out.types) < 0) out.types = 'presence';
   this.rules = out;
   this._save();
+  this._syncSmart();
   return out;
 };
 
@@ -180,6 +198,7 @@ Watcher.prototype.status = function () {
     armed: isArmed(this.rules, new Date()),
     rules: this.rules,
     notify: this.publicNotify(),
+    ai: this.smart ? { state: this.smart.state, detail: this.smart.detail, stats: this.smart.stats } : { state: 'unavailable', detail: '' },
     recorders: this.recorders.map(function (r) {
       var run = self.running[r.id];
       return { id: r.id, name: r.name, state: run ? run.state : 'stopped', detail: run ? run.detail : '' };
@@ -273,6 +292,13 @@ Watcher.prototype._onAlarm = function (rec, raw, force) {
     code: raw.code, label: raw.label, presence: !!raw.presence,
     alert: false, clip: false, snapshot: false, sent: [], errors: [], test: !!force
   };
+  if (raw.source === 'ai') {
+    ev.source = 'ai';
+    ev.objects = raw.objects;
+    if (raw.image) {
+      try { fs.writeFileSync(path.join(this.clipDir, ev.id + '.jpg'), raw.image); ev.snapshot = true; } catch (e) { this.log('snapshot: ' + e.message); }
+    }
+  }
   var key = rec.id + ':' + raw.channel;
   if (force || ruleMatches(this.rules, rec.id, raw, now)) {
     var last = this.lastAlert[key] || 0;
@@ -283,6 +309,7 @@ Watcher.prototype._onAlarm = function (rec, raw, force) {
   }
   this._addEvent(ev);
   if (ev.alert) this._handleAlert(rec, ev);
+  else if (ev.snapshot) this._pruneClips();
   return ev;
 };
 
@@ -306,7 +333,7 @@ Watcher.prototype._handleAlert = function (rec, ev) {
   var snapFile = path.join(this.clipDir, ev.id + '.jpg');
   var text = this._text(ev);
   var first = this._send(ev, { text: text });
-  var snapP = rec.cfg ? this._snapshot(rec, ev.channel, snapFile).then(function () { ev.snapshot = true; }, function (e) { self.log('snapshot: ' + e.message); }) : Promise.resolve();
+  var snapP = rec.cfg && !ev.snapshot ? this._snapshot(rec, ev.channel, snapFile).then(function () { ev.snapshot = true; }, function (e) { self.log('snapshot: ' + e.message); }) : Promise.resolve();
   var clipP = rec.cfg && secs > 0 ? this.recordClip(rec, ev.channel, secs, clipFile).then(function (n) { ev.clip = true; ev.clipBytes = n; }, function (e) { ev.errors.push('clip: ' + e.message); }) : Promise.resolve();
   return Promise.all([first, snapP, clipP]).then(function () {
     self._updateEvent(ev);
@@ -409,4 +436,64 @@ Watcher.prototype.clearEvents = function () {
   this._saveEvents();
 };
 
-module.exports = { Watcher: Watcher, isArmed: isArmed, ruleMatches: ruleMatches, localTime: localTime, DEFAULT_RULES: DEFAULT_RULES };
+// ---- smart detection (lib/ai) ----
+
+Watcher.prototype._initSmart = function () {
+  var self = this;
+  var Detector;
+  try { Detector = require('./ai/detect').Detector; } catch (e) { this.log('smart detection unavailable: ' + e.message); return; }
+  var detector = this.opts.detector || new Detector({ dataDir: this.dir, modelDir: this.opts.modelDir, log: this.log });
+  this.smart = new smart.SmartWatch({
+    detector: detector,
+    log: this.log,
+    armed: function () { return isArmed(self.rules, new Date()); },
+    settings: function () { return { every: self.rules.aiEvery, minScore: self.rules.aiMinScore, objects: self.rules.aiObjects, gap: Math.max(30, self.rules.cooldownSec) }; },
+    cameras: function () { return self._smartCameras(); },
+    snapshot: function (rec, ch) {
+      var devP = rec.cfg.mode === 'p2p' ? self.opts.targetFor(rec.cfg).getDevice() : Promise.resolve(self.opts.deviceFor(rec.cfg));
+      return devP.then(function (dev) { return dev.snapshot(ch); }).then(function (r) {
+        if (!r.body || r.body.length < 1000) throw new Error('no picture');
+        return r.body;
+      });
+    }
+  });
+  this.smart.on('state', function (s) {
+    self.log('[detect] ' + s.state + (s.detail ? ': ' + s.detail : ''));
+    self.emit('status', { id: 'ai', state: s.state, detail: s.detail });
+  });
+  this.smart.on('found', function (f) {
+    var raw = {
+      code: f.people ? 'AIPerson' : 'AIVehicle', action: 'Start', channel: f.ch, presence: true, source: 'ai',
+      label: smartLabel(f), objects: f.objects.map(function (o) { return { name: o.name, score: o.score, box: o.box }; }),
+      image: f.snapshot
+    };
+    self._onAlarm(f.rec, raw);
+  });
+};
+
+function smartLabel(f) {
+  var parts = [];
+  if (f.people) parts.push(f.people === 1 ? 'Person' : f.people + ' people');
+  if (f.vehicles) parts.push(f.vehicles === 1 ? (f.people ? 'a vehicle' : 'Vehicle') : f.vehicles + ' vehicles');
+  return parts.join(' and ') + ' seen';
+}
+
+// Cameras that smart detection looks at: the alert cameras (every camera when none is picked).
+Watcher.prototype._smartCameras = function () {
+  var pick = this.rules.cameras || [], out = [];
+  this.recorders.forEach(function (rec) {
+    if (!rec.cfg) return;
+    (rec.channels || []).forEach(function (c) {
+      if (!pick.length || pick.indexOf(rec.id + ':' + c.id) >= 0) out.push({ rec: rec, ch: +c.id });
+    });
+  });
+  return out;
+};
+
+Watcher.prototype._syncSmart = function () {
+  if (!this.smart) return;
+  if (this.rules.enabled && this.rules.aiEnabled) this.smart.start();
+  else this.smart.stop();
+};
+
+module.exports = { Watcher: Watcher, isArmed: isArmed, ruleMatches: ruleMatches, localTime: localTime, DEFAULT_RULES: DEFAULT_RULES, smartLabel: smartLabel };

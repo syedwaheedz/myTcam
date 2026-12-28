@@ -6,7 +6,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = Nav.KEY;
-  var VERSION = '1.7.0';
+  var VERSION = '1.8.0';
 
   // ---------------- storage ----------------
   var store = {
@@ -957,6 +957,7 @@
       : '<span class="ev-icon' + (ev.alert ? ' hot' : '') + '"></span>';
     var tags = [];
     if (ev.test) tags.push('<i class="tag">Test</i>');
+    if (ev.source === 'ai') tags.push('<i class="tag ai">myTcam AI</i>');
     if (ev.alert) tags.push('<i class="tag hot">Alert</i>');
     if (ev.cooledDown) tags.push('<i class="tag">Repeat</i>');
     if (ev.clip) tags.push('<i class="tag ok">▶ Clip</i>');
@@ -1001,6 +1002,11 @@
         var word = { listening: 'Listening', connecting: 'Connecting…', reconnecting: 'Reconnecting…', limited: 'No alarms over InstaOn', error: 'Not connected', stopped: 'Stopped' }[x.state] || x.state;
         return '<span class="rec-state ' + cls + '" title="' + esc(x.detail) + '">' + esc(x.name) + ': ' + word + '</span>';
       }).join('');
+      var ai = watchStatus.ai || {};
+      if (r.aiEnabled) {
+        var aw = { running: 'Looking', idle: 'Waiting', loading: 'Starting…', error: 'Not working' }[ai.state] || ai.state;
+        recs += '<span class="rec-state ' + (ai.state === 'running' ? 'ok' : ai.state === 'error' ? 'err' : '') + '" title="' + esc(ai.detail || '') + '">myTcam AI: ' + esc(aw || '') + '</span>';
+      }
       box.innerHTML = '<span>' + when + '</span>' + recs;
     },
     render: function () {
@@ -1027,7 +1033,7 @@
       b.addEventListener('click', function () {
         var ev = self.byId[b.getAttribute('data-ev')];
         if (!ev) return;
-        if (ev.clip) show('clip', { ev: ev });
+        if (ev.clip || ev.snapshot) show('clip', { ev: ev });
         else if (findDevice(ev.recorderId)) show('player', { id: ev.recorderId, ch: ev.channel });
         else toast('No clip for this event');
       });
@@ -1080,10 +1086,15 @@
       this.ev = ev;
       $('#clip-title').textContent = ev.label + ' · ' + ev.camera;
       $('#clip-info').textContent = (ev.recorder ? ev.recorder + ' · ' : '') + evDay(ev.at) + ' ' + evTime(ev.at);
-      v.src = bridge.base + '/api/events/clip?id=' + encodeURIComponent(ev.id);
-      v.play().catch(function () {});
+      var photo = !ev.clip;
+      $('#screen-clip').classList.toggle('photo', photo);
+      if (photo) $('#clip-image').src = bridge.base + '/api/events/snapshot?id=' + encodeURIComponent(ev.id);
+      else {
+        v.src = bridge.base + '/api/events/clip?id=' + encodeURIComponent(ev.id);
+        v.play().catch(function () {});
+      }
       $('#btn-clip-live').style.display = findDevice(ev.recorderId) ? '' : 'none';
-      Nav.first('#btn-clip-replay');
+      Nav.first(photo ? (findDevice(ev.recorderId) ? '#btn-clip-live' : '[data-back]') : '#btn-clip-replay');
     },
     leave: function () { var v = $('#clip-video'); v.pause(); v.removeAttribute('src'); v.load(); }
   });
@@ -1114,8 +1125,18 @@
       });
     });
   }
-  function syncArmedRow() { rform.setAttribute('data-armed', rform.armed.value); }
+  function syncArmedRow() { rform.setAttribute('data-armed', rform.armed.value); rform.setAttribute('data-ai', rform.aiEnabled.value); }
   rform.armed.addEventListener('change', syncArmedRow);
+  rform.aiEnabled.addEventListener('change', syncArmedRow);
+  function aiStateText(st) {
+    var ai = st && st.ai || {};
+    if (!st || !st.rules.aiEnabled) return '';
+    if (ai.state === 'running') return 'working' + (ai.stats && ai.stats.ms ? ', ' + (ai.stats.ms / 1000).toFixed(1) + ' s a picture' : '');
+    if (ai.state === 'loading') return 'starting…';
+    if (ai.state === 'idle') return ai.detail || 'waiting';
+    if (ai.state === 'error') return 'not working: ' + ai.detail;
+    return '';
+  }
   register('rules', {
     enter: function () {
       rulesStatus('');
@@ -1124,7 +1145,12 @@
         if (!st) { rulesStatus('Alerts are not available on this device.', 'err'); return; }
         var r = st.rules, n = st.notify;
         rform.armed.value = r.armed; rform.from.value = r.from; rform.to.value = r.to;
-        rform.types.value = r.types; rform.cooldownSec.value = String(r.cooldownSec); rform.clipSeconds.value = String(r.clipSeconds);
+        rform.types.value = r.types;
+        rform.aiEnabled.value = r.aiEnabled ? '1' : '0'; rform.aiObjects.value = r.aiObjects || 'all';
+        rform.aiEvery.value = String(r.aiEvery || 4); if (!rform.aiEvery.value) rform.aiEvery.value = '4';
+        rform.aiMinScore.value = String(r.aiMinScore || 0.55); if (!rform.aiMinScore.value) rform.aiMinScore.value = '0.55';
+        $('#ai-state').textContent = aiStateText(st);
+        rform.cooldownSec.value = String(r.cooldownSec); rform.clipSeconds.value = String(r.clipSeconds);
         if (!rform.cooldownSec.value) rform.cooldownSec.value = '120';
         if (!rform.clipSeconds.value) rform.clipSeconds.value = '10';
         rform.tgEnabled.value = n.telegram.enabled ? '1' : '0'; rform.tgToken.value = n.telegram.token; rform.tgChat.value = n.telegram.chatId;
@@ -1143,7 +1169,8 @@
     var from = rform.from.value.trim(), to = rform.to.value.trim();
     if (rform.armed.value === 'schedule' && (!t.test(from) || !t.test(to))) { rulesStatus('Write the hours like 22:00 and 07:00', 'err'); return Promise.reject(new Error('bad time')); }
     var rules = { enabled: true, armed: rform.armed.value, from: from, to: to, types: rform.types.value,
-      cooldownSec: +rform.cooldownSec.value, clipSeconds: +rform.clipSeconds.value, cameras: camSel, tzOffsetMin: -new Date().getTimezoneOffset() };
+      cooldownSec: +rform.cooldownSec.value, clipSeconds: +rform.clipSeconds.value, cameras: camSel,
+      aiEnabled: rform.aiEnabled.value === '1', aiObjects: rform.aiObjects.value, aiEvery: +rform.aiEvery.value, aiMinScore: +rform.aiMinScore.value, tzOffsetMin: -new Date().getTimezoneOffset() };
     var notify = {
       telegram: { enabled: rform.tgEnabled.value === '1', token: rform.tgToken.value.trim(), chatId: rform.tgChat.value.trim() },
       whatsapp: { enabled: rform.waEnabled.value === '1', token: rform.waToken.value.trim(), phoneId: rform.waPhoneId.value.trim(), to: rform.waTo.value, template: rform.waTemplate.value.trim(), lang: rform.waLang.value.trim() || 'en' }
@@ -1155,7 +1182,7 @@
     }).then(function (j) {
       rform.tgToken.value = j.notify.telegram.token; rform.waToken.value = j.notify.whatsapp.token;
       rulesStatus('Saved', 'ok');
-      return refreshWatch();
+      return refreshWatch().then(function (st) { $('#ai-state').textContent = aiStateText(st); setTimeout(function () { refreshWatch().then(function (s2) { $('#ai-state').textContent = aiStateText(s2); }); }, 4000); return st; });
     }, function (e) { rulesStatus('Could not save: ' + e.message, 'err'); throw e; });
   }
   $('#btn-rules-save').addEventListener('click', function () { saveRules().catch(function () {}); });

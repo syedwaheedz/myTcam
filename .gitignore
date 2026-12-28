@@ -8,3 +8,6 @@ dist/*.zip
 
 # Signing secrets — never commit
 .secrets/
+
+# detection model (downloaded by tools/fetch-model.js)
+webos/service/models/

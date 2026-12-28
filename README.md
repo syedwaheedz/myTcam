@@ -65,7 +65,7 @@ It prints each step: cloud lookup, tunnel, recorder info, a snapshot (saved to `
 
 ### Alerts
 
-myTcam listens to the recorder's **own** alarms (motion, people and vehicles on SMD models, line crossing and intrusion on IVS models, video loss, tampering, disk errors). Nothing is sent to an outside AI service.
+myTcam listens to the recorder's **own** alarms (motion, people and vehicles on SMD models, line crossing and intrusion on IVS models, video loss, tampering, disk errors), and can look for people and vehicles **itself** (below). Nothing is sent to an outside AI service.
 
 * **Alerts tab:** every event with camera, time and, for alerts, a short video clip. A banner and a chime show new alerts on any screen.
 * **Rules tab:** armed hours (for example 22:00 to 07:00, in the device's own time zone), which cameras, which kinds of event, one alert per camera every N minutes, clip length.
@@ -83,6 +83,12 @@ Over **InstaOn** the alarm request uses Dahua JSON-RPC (`eventManager.attach`) o
 node tools/alarm-listen.js <SERIAL> --user admin --pass '<password>' --minutes 15      # InstaOn
 node tools/alarm-listen.js --ip 192.168.1.108 --user admin --pass '<password>'         # same network
 ```
+
+#### myTcam detection (on the device)
+
+Switch on *Rules → myTcam detection*. During the alert hours the bridge takes a picture from each chosen camera in turn (every 2 to 15 s), compares it with that camera's last picture, and only when something changed runs a person and vehicle detector on it (also once a minute, for someone standing still). A person, car, motorcycle, bicycle, bus or truck makes an event like a recorder alarm, with the picture marked with boxes; it alerts like any other event, and the clip follows. *What counts → Only people and vehicles that myTcam itself sees* ignores the recorder's plain motion alarms, which cuts false alarms from shadows, rain, lights and animals. It works with recorders that have no person detection of their own.
+
+The detector is SSDLite MobileNet v2 (COCO), run with TensorFlow.js on WebAssembly inside the bridge: about 0.2 to 0.6 s a picture on a PC, more on a phone or TV. Wide pictures are checked whole and in two overlapping halves, so people far from the camera are found too. Nothing leaves the device. The runtime is in `webos/service/lib/ai/` (rebuilt by `tools/bundle-ai.sh`); the 18 MB model is downloaded at build time by `tools/fetch-model.js` (checked by SHA-256) and ships in the app; a build without it downloads it once into the data folder the first time detection is switched on.
 
 Alert history and clips are kept in the bridge's data folder (`~/.mytcam`, or `--data` / `MYTCAM_DATA` for `tools/bridge.js`): the last 500 events and 150 clips.
 
@@ -168,6 +174,7 @@ node tools/test-pipeline.js     # RTSP → fMP4 for H.264 and H.265, decoded wit
 python3 tools/test-ui.py /tmp/ui 2560x1080   # drives the app with remote keys at a given screen size
 node tools/test-alarms.js       # alarms: parsing, HTTP event stream, InstaOn (starts its own fakes)
 node tools/test-watch.js        # alert watcher: rules, clips, Telegram/WhatsApp, event API (starts its own fakes)
+node tools/fetch-model.js && node tools/test-ai.js   # myTcam detection: change check, event flow, the real model
 
 # InstaOn: simulated cloud + recorder (relays to fake-dvr), optional --loss 0.05 --auth --no-direct
 node tools/fake-p2p.js
@@ -189,7 +196,7 @@ webos/                 the webOS app (packaged as com.mytcam.app)
     nav.js             spatial navigation for the remote
     player.js          MSE player (WebSocket → SourceBuffer, live-edge tracking, reconnect)
     app.js             screens: recorders, grid, full screen, playback, settings
-  service/             JS service com.mytcam.app.service (no npm dependencies)
+  service/             JS service com.mytcam.app.service (no npm dependencies; third-party code is vendored)
     index.js           webOS service entry (luna method "start")
     lib/rtsp.js        RTSP/RTP client, H.264 + H.265 depacketizer
     lib/remuxer.js     access units → fMP4 segments
@@ -202,6 +209,9 @@ webos/                 the webOS app (packaged as com.mytcam.app)
     lib/alarms.js      recorder alarms: HTTP event stream (LAN) and SDK JSON-RPC (InstaOn)
     lib/watch.js       alert watcher: rules, event history, clips
     lib/notify.js      Telegram and WhatsApp Cloud API
+    lib/ai/            myTcam detection: detect.js (model, change check, boxes), smart.js (camera loop),
+                       model.js (files + checksums), vendored TensorFlow.js + jpeg-js (see LICENSES.md)
+    models/            the detection model (downloaded by tools/fetch-model.js, not in git)
     lib/p2p/           InstaOn / Dahua P2P: cloud handshake, PTCP tunnel, reconnecting target
 tools/                 bridge runner, fake DVR, tests, IPK builder
 dist/                  prebuilt .ipk
@@ -211,6 +221,7 @@ dist/                  prebuilt .ipk
 
 * InstaOn alarms are not yet confirmed on a real CP Plus recorder (see [Alerts](#alerts)). No two-way audio yet.
 * Alerts need myTcam running; on a phone that is closed, nothing is watched.
+* myTcam detection has no zones yet: a camera that faces a road sees every passer-by, so pick the cameras that face your own space.
 * Recorder passwords are stored in the app's local storage on the monitor.
 * Playback plays a whole file or hour from its start; there's no seek bar yet.
 * Tested against a simulated CP Plus/Dahua recorder and desktop Chrome at 16:9, 21:9 and QHD sizes. Real-device testing on the target monitor is the next step.
