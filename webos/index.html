@@ -2,24 +2,35 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07090d">
   <title>myTcam</title>
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
+ <div id="shell">
+  <nav id="rail" data-global aria-label="Sections">
+    <div class="rail-brand"><span class="logo-mark"></span><span class="rail-name">myT<b>cam</b></span></div>
+    <button class="rail-btn" data-focus data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11a2 2 0 0 1 2 2v1.5l3.4-2.3A1 1 0 0 1 22 9v6a1 1 0 0 1-1.6.8L17 13.5V15a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/></svg><span>Cameras</span></button>
+    <button class="rail-btn" data-focus data-tab="alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6v3.6l-1.7 3A1 1 0 0 0 5.2 16h13.6a1 1 0 0 0 .9-1.4L18 11.6V8a6 6 0 0 0-6-6zm-2.5 16a2.5 2.5 0 0 0 5 0z"/></svg><span>Alerts</span><i class="rail-badge" id="alert-badge"></i></button>
+    <button class="rail-btn" data-focus data-tab="rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.5 8 11 4.6-1.5 8-6 8-11V5l-8-3zm-1.2 13.6-3.5-3.5 1.4-1.4 2.1 2.1 4.6-4.6 1.4 1.4-6 6z"/></svg><span>Rules</span></button>
+    <button class="rail-btn" data-focus data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg><span>Settings</span></button>
+    <div class="rail-foot"><span class="armed-pill" id="armed-pill">…</span></div>
+  </nav>
+  <main id="stage">
   <!-- Devices -->
   <section id="screen-home" class="screen">
     <header class="bar">
       <div class="brand"><span class="logo">●</span> <span>myT<b>cam</b></span></div>
       <div class="bar-actions">
-        <button class="btn ghost" data-focus id="btn-settings">Settings</button>
+        <button class="btn ghost small" data-focus id="btn-settings" title="Settings">Settings</button>
       </div>
     </header>
     <div class="content">
       <h1>Recorders</h1>
       <div id="device-list" class="cards"></div>
-      <p class="hint">Use the arrow keys and OK on the remote, or point and click with the Magic Remote.</p>
+      <p class="hint">Use the arrow keys and OK on the remote, tap, or point and click with the Magic Remote.</p>
     </div>
   </section>
 
@@ -143,6 +154,122 @@
     </div>
   </section>
 
+
+  <!-- Alerts -->
+  <section id="screen-alerts" class="screen">
+    <header class="bar">
+      <div class="brand"><span class="logo">●</span> Alerts</div>
+      <div class="bar-actions">
+        <button class="btn ghost small" data-focus id="btn-filter-alerts">Alerts only</button>
+        <button class="btn ghost small" data-focus id="btn-alerts-test">Send test alert</button>
+        <button class="btn ghost small" data-focus id="btn-alerts-clear">Clear</button>
+      </div>
+    </header>
+    <div class="content scroll">
+      <div id="watch-status" class="watch-status"></div>
+      <div id="event-list" class="event-list"></div>
+    </div>
+  </section>
+
+  <!-- Clip player -->
+  <section id="screen-clip" class="screen">
+    <video id="clip-video" controls autoplay playsinline muted></video>
+    <div class="overlay">
+      <div class="overlay-top">
+        <div class="ov-title"><button class="btn ghost small" data-focus data-back title="Back">←</button> <span id="clip-title"></span></div>
+        <div id="clip-info" class="muted"></div>
+      </div>
+      <div class="overlay-bottom">
+        <button class="btn ghost" data-focus id="btn-clip-replay">↺ Replay</button>
+        <button class="btn ghost" data-focus id="btn-clip-live">● Live view</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Rules and notifications -->
+  <section id="screen-rules" class="screen">
+    <header class="bar">
+      <div class="brand"><span class="logo">●</span> Rules</div>
+      <div class="bar-actions">
+        <button class="btn primary small" data-focus id="btn-rules-save">Save</button>
+      </div>
+    </header>
+    <div class="content scroll form-wrap">
+      <form id="rules-form" class="form" onsubmit="return false" autocomplete="off">
+        <h3>When to alert</h3>
+        <label>Alerts
+          <select data-focus name="armed">
+            <option value="schedule">Only during these hours</option>
+            <option value="always">Always</option>
+            <option value="off">Off (keep a list, send nothing)</option>
+          </select>
+        </label>
+        <div class="row" data-armed="schedule">
+          <label>From<input data-focus name="from" placeholder="22:00" inputmode="numeric"></label>
+          <label>To<input data-focus name="to" placeholder="07:00" inputmode="numeric"></label>
+        </div>
+        <label>What counts
+          <select data-focus name="types">
+            <option value="presence">Movement, people, vehicles, line crossing, intrusion</option>
+            <option value="all">Everything the recorder reports (also video loss, tampering, disk errors)</option>
+          </select>
+        </label>
+        <div class="row">
+          <label>One alert per camera every
+            <select data-focus name="cooldownSec">
+              <option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option>
+              <option value="300">5 minutes</option><option value="900">15 minutes</option>
+            </select>
+          </label>
+          <label>Clip length
+            <select data-focus name="clipSeconds">
+              <option value="0">No clip</option><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="20">20 seconds</option>
+            </select>
+          </label>
+        </div>
+        <h3>Cameras <small class="muted" id="cam-hint">all cameras</small></h3>
+        <div id="cam-chips" class="chips"></div>
+
+        <h3>Telegram (free, sends the clip)</h3>
+        <label>Send to Telegram
+          <select data-focus name="tgEnabled"><option value="0">No</option><option value="1">Yes</option></select>
+        </label>
+        <div class="row">
+          <label>Bot token<input data-focus name="tgToken" placeholder="123456:ABC…" autocapitalize="none" spellcheck="false"></label>
+          <label>Chat ID<input data-focus name="tgChat" placeholder="123456789" inputmode="numeric"></label>
+        </div>
+
+        <h3>WhatsApp (your Meta app)</h3>
+        <label>Send to WhatsApp
+          <select data-focus name="waEnabled"><option value="0">No</option><option value="1">Yes</option></select>
+        </label>
+        <div class="row">
+          <label>Access token<input data-focus name="waToken" placeholder="EAAG…" autocapitalize="none" spellcheck="false"></label>
+          <label>Phone number ID<input data-focus name="waPhoneId" placeholder="1098…" inputmode="numeric"></label>
+        </div>
+        <label>Send to (numbers with country code, separated by commas)<input data-focus name="waTo" placeholder="91 98xxx xxxxx, 91 97xxx xxxxx"></label>
+        <div class="row">
+          <label>Template name<input data-focus name="waTemplate" placeholder="camera_alert" autocapitalize="none" spellcheck="false"></label>
+          <label>Template language<input data-focus name="waLang" placeholder="en" autocapitalize="none" spellcheck="false"></label>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn primary" data-focus id="btn-rules-save2">Save</button>
+          <button type="button" class="btn" data-focus id="btn-rules-test">Save and send a test alert</button>
+        </div>
+        <div id="rules-status" class="status"></div>
+      </form>
+      <aside class="help">
+        <h3>How alerts work</h3>
+        <p>myTcam listens to your recorder's own alarms. Switch on detection in the recorder: <b>Main Menu → Event → Video Detect</b> (motion), and <b>Event → IVS / SMD</b> for people, vehicles and line crossing if your model has them.</p>
+        <p>When an alarm matches these rules, myTcam saves a short clip and sends it. Keep myTcam open on a device that stays on, like an Android TV box or an old phone on a charger.</p>
+        <h3>Telegram in 2 minutes</h3>
+        <p>In Telegram, message <b>@BotFather</b>, send <b>/newbot</b> and copy the token. Then send any message to your new bot, and open <b>@userinfobot</b> to see your chat ID. For a group, add the bot to the group.</p>
+        <h3>WhatsApp</h3>
+        <p>Use your Meta app's permanent access token and phone number ID. Alerts that start a conversation must use an approved template whose body has three values: <b>{{1}}</b> camera, <b>{{2}}</b> what happened, <b>{{3}}</b> time. The clip follows once the person has replied in the last 24 hours.</p>
+      </aside>
+    </div>
+  </section>
+
   <!-- Settings -->
   <section id="screen-settings" class="screen">
     <header class="bar">
@@ -184,6 +311,15 @@
     </div>
   </section>
 
+  </main>
+ </div>
+
+  <div id="alert-banner" class="alert-banner" role="alert">
+    <div class="ab-dot"></div>
+    <div class="ab-text"><b id="ab-title"></b><span id="ab-sub"></span></div>
+    <button class="btn primary small" id="ab-view">View</button>
+    <button class="btn ghost small" id="ab-close" title="Dismiss">✕</button>
+  </div>
   <div id="toast" class="toast"></div>
 
   <script src="js/luna.js"></script>

@@ -3,6 +3,23 @@
 
 var Service = require('webos-service');
 var bridge = require('./lib/server');
+var fs = require('fs');
+var os = require('os');
+var path = require('path');
+
+// A writable place for alert history and clips: Developer Mode storage first, then home, then tmp.
+function dataDir() {
+  var tries = ['/media/developer/temp/mytcam', path.join(process.env.HOME || os.homedir() || '/tmp', '.mytcam'), path.join(os.tmpdir(), 'mytcam')];
+  for (var i = 0; i < tries.length; i++) {
+    try {
+      if (!fs.existsSync(tries[i])) fs.mkdirSync(tries[i]);
+      fs.accessSync(tries[i], fs.W_OK);
+      return tries[i];
+    } catch (e) { /* try the next one */ }
+  }
+  return null;
+}
+var DATA_DIR = dataDir();
 
 var SERVICE_ID = 'com.mytcam.app.service';
 var PREFERRED_PORT = 8723;
@@ -17,8 +34,8 @@ function log() {
 
 function ensureServer() {
   if (serverPromise) return serverPromise;
-  serverPromise = bridge.createServer({ host: '127.0.0.1', port: PREFERRED_PORT, log: log })
-    .catch(function () { return bridge.createServer({ host: '127.0.0.1', port: 0, log: log }); })
+  serverPromise = bridge.createServer({ host: '127.0.0.1', port: PREFERRED_PORT, log: log, dataDir: DATA_DIR })
+    .catch(function () { return bridge.createServer({ host: '127.0.0.1', port: 0, log: log, dataDir: DATA_DIR }); })
     .then(function (s) {
       log('bridge listening on', s.port);
       // Keep the service process alive while the app is in use.

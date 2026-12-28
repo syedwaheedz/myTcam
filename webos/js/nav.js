@@ -13,7 +13,9 @@
 
   function focusables() {
     var scope = scopeFn();
-    var list = scope.querySelectorAll('[data-focus]');
+    // The active screen, plus always-present navigation (the side rail / bottom tabs).
+    var list = Array.prototype.slice.call(scope.querySelectorAll('[data-focus]'))
+      .concat(Array.prototype.slice.call(document.querySelectorAll('[data-global] [data-focus]')));
     var out = [];
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
@@ -37,7 +39,7 @@
         document.activeElement !== el && document.activeElement.blur) {
       document.activeElement.blur();
     }
-    if (el.scrollIntoView && el.closest('.scrollable')) el.scrollIntoView({ block: 'nearest' });
+    if (el.scrollIntoView && el.closest('.scrollable, .scroll')) el.scrollIntoView({ block: 'nearest' });
   }
 
   function editField(el) {

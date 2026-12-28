@@ -12,11 +12,12 @@ var Remuxer = require('./remuxer');
 var dahua = require('./dahua');
 var P2PTarget = require('./p2p/target');
 var p2pHandshake = require('./p2p/handshake');
+var Watcher = require('./watch').Watcher;
 
-var VERSION = '1.5.2';
+var VERSION = '1.7.0';
 var MAX_BUFFERED = 4 * 1024 * 1024;
 
-var MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };
+var MIME = { '.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml' };
 
 // Verify RTSP works (used for P2P, where HTTP CGI is not available) and report the codec.
 function rtspProbe(dev, channel) {
@@ -39,6 +40,47 @@ function createServer(opts) {
   var log = opts.log || function () {};
 
   function cfgKey(c) { return [c.mode, c.serial, c.cloudServer, c.host, c.httpPort, c.rtspPort, c.user, c.pass].join('\u0000'); }
+
+  // Turn what the app sends for a recorder into a connection config.
+  function makeCfg(b) {
+    var p2p = b.mode === 'p2p';
+    if (p2p && !b.serial) throw new Error('serial number is required');
+    if (!p2p && !b.host) throw new Error('host is required');
+    var cfg = p2p
+      ? { mode: 'p2p', serial: String(b.serial).trim().toUpperCase(), cloud: b.cloud || 'auto', cloudServer: b.cloudServer || '', user: b.user || 'admin', pass: b.pass || '' }
+      : { mode: 'ip', host: String(b.host).trim(), httpPort: b.httpPort || 80, rtspPort: b.rtspPort || 554, user: b.user || 'admin', pass: b.pass || '' };
+    if (p2p) cfg.trace = true;
+    if (p2p && cfg.cloudServer) {
+      var cs = String(cfg.cloudServer).trim().replace(/^\w+:\/\//, '');
+      var ci = cs.lastIndexOf(':');
+      cfg.cloudConfig = Object.assign({}, p2pHandshake.CLOUDS.instaon, { server: ci > 0 ? cs.slice(0, ci) : cs, port: ci > 0 ? parseInt(cs.slice(ci + 1), 10) : 8800 });
+      cfg.cloud = 'custom';
+    }
+    if (p2p && opts.p2pCloudConfig) { cfg.cloudConfig = opts.p2pCloudConfig; cfg.cloud = 'custom'; } // tests
+    return cfg;
+  }
+
+  // One connection per recorder, shared by the app's sessions and the alarm watcher
+  // (one InstaOn tunnel and one recorder login, not one per screen).
+  var targets = {};
+  function targetFor(cfg) {
+    var k = cfgKey(cfg);
+    if (!targets[k]) targets[k] = new P2PTarget(cfg, log);
+    return targets[k];
+  }
+  var devicesByKey = {};
+  function deviceFor(cfg) {
+    var k = cfgKey(cfg);
+    if (!devicesByKey[k]) devicesByKey[k] = new dahua.Device(cfg);
+    return devicesByKey[k];
+  }
+
+  var watcher = null;
+  if (opts.dataDir) {
+    try {
+      watcher = new Watcher({ dataDir: opts.dataDir, log: log, targetFor: targetFor, deviceFor: deviceFor, notifyBase: opts.notifyBase });
+    } catch (e) { log('alerts disabled: ' + e.message); watcher = null; }
+  }
 
   // Every session resolves to a dahua.Device: directly by IP, or through an InstaOn tunnel.
   function deviceOf(s) {
@@ -90,6 +132,22 @@ function createServer(opts) {
     return true;
   }
 
+  // Send a file, honouring Range requests so <video> can seek in clips.
+  function serveFile(req, res, file) {
+    var size = fs.statSync(file).size;
+    var type = MIME[path.extname(file)] || 'application/octet-stream';
+    var m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+    if (m) {
+      var start = m[1] ? parseInt(m[1], 10) : Math.max(0, size - parseInt(m[2], 10));
+      var end = m[1] && m[2] ? Math.min(parseInt(m[2], 10), size - 1) : size - 1;
+      if (start >= size) { res.writeHead(416, { 'Content-Range': 'bytes */' + size }); return res.end(); }
+      res.writeHead(206, { 'Content-Type': type, 'Content-Length': end - start + 1, 'Content-Range': 'bytes ' + start + '-' + end + '/' + size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
+      return fs.createReadStream(file, { start: start, end: end }).pipe(res);
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
+    fs.createReadStream(file).pipe(res);
+  }
+
   var server = http.createServer(function (req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -108,31 +166,20 @@ function createServer(opts) {
 
     if (p === '/api/session' && req.method === 'POST') {
       return readBody(req).then(function (b) {
-        var p2p = b.mode === 'p2p';
-        if (p2p && !b.serial) throw new Error('serial number is required');
-        if (!p2p && !b.host) throw new Error('host is required');
-        var cfg = p2p
-          ? { mode: 'p2p', serial: String(b.serial).trim().toUpperCase(), cloud: b.cloud || 'auto', cloudServer: b.cloudServer || '', user: b.user || 'admin', pass: b.pass || '' }
-          : { mode: 'ip', host: String(b.host).trim(), httpPort: b.httpPort || 80, rtspPort: b.rtspPort || 554, user: b.user || 'admin', pass: b.pass || '' };
-        if (p2p) cfg.trace = true;
-        if (p2p && cfg.cloudServer) {
-          var cs = String(cfg.cloudServer).trim().replace(/^\w+:\/\//, '');
-          var ci = cs.lastIndexOf(':');
-          cfg.cloudConfig = Object.assign({}, p2pHandshake.CLOUDS.instaon, { server: ci > 0 ? cs.slice(0, ci) : cs, port: ci > 0 ? parseInt(cs.slice(ci + 1), 10) : 8800 });
-          cfg.cloud = 'custom';
-        }
-        if (p2p && opts.p2pCloudConfig) { cfg.cloudConfig = opts.p2pCloudConfig; cfg.cloud = 'custom'; } // tests
+        var cfg = makeCfg(b);
         var key = cfgKey(cfg);
         var token = Object.keys(sessions).filter(function (t) { return sessions[t].key === key; })[0];
         if (!token) {
           token = crypto.randomBytes(16).toString('hex');
-          sessions[token] = p2p
-            ? { key: key, p2p: new P2PTarget(cfg, log), lastUsed: Date.now() }
-            : { key: key, device: new dahua.Device(cfg), lastUsed: Date.now() };
+          sessions[token] = cfg.mode === 'p2p'
+            ? { key: key, p2p: targetFor(cfg), lastUsed: Date.now() }
+            : { key: key, device: deviceFor(cfg), lastUsed: Date.now() };
         }
         send(res, 200, { ok: true, token: token });
       }).catch(function (e) { send(res, 400, { ok: false, error: e.message }); });
     }
+
+    if (p.indexOf('/api/watch') === 0 || p.indexOf('/api/events') === 0) return watchRoute();
 
     if (p.indexOf('/api/') === 0) {
       var s = getSession(q.token);
@@ -142,6 +189,57 @@ function createServer(opts) {
 
     if (req.method === 'GET' && serveStatic(req, res, p)) return;
     send(res, 404, { ok: false, error: 'not found' });
+
+    // ---------- alerts (no recorder session needed) ----------
+    function watchRoute() {
+      if (!watcher) return send(res, 503, { ok: false, error: 'Alerts are not available on this device (no storage).' });
+      if (p === '/api/watch' && req.method === 'GET') return send(res, 200, { ok: true, status: watcher.status() });
+      if (p === '/api/watch/recorders' && req.method === 'POST') {
+        return readBody(req).then(function (b) {
+          watcher.setRecorders((b.recorders || []).map(function (r) {
+            return { id: r.id, name: r.name, channels: r.channels, cfg: makeCfg(r) };
+          }));
+          send(res, 200, { ok: true, status: watcher.status() });
+        }).catch(function (e) { send(res, 400, { ok: false, error: e.message }); });
+      }
+      if (p === '/api/watch/rules' && req.method === 'POST') {
+        return readBody(req).then(function (b) { send(res, 200, { ok: true, rules: watcher.setRules(b) }); })
+          .catch(function (e) { send(res, 400, { ok: false, error: e.message }); });
+      }
+      if (p === '/api/watch/notify' && req.method === 'POST') {
+        return readBody(req).then(function (b) { send(res, 200, { ok: true, notify: watcher.setNotify(b) }); })
+          .catch(function (e) { send(res, 400, { ok: false, error: e.message }); });
+      }
+      if (p === '/api/watch/test' && req.method === 'POST') {
+        return readBody(req).then(function (b) {
+          var ev = watcher.test(b.recorderId, b.channel ? parseInt(b.channel, 10) : 0);
+          send(res, 200, { ok: true, event: ev });
+        }).catch(function (e) { send(res, 400, { ok: false, error: e.message }); });
+      }
+      if (p === '/api/events' && req.method === 'GET') {
+        var n = Math.min(500, parseInt(q.limit || '100', 10) || 100);
+        var list = q.alerts ? watcher.events.filter(function (e) { return e.alert; }) : watcher.events;
+        return send(res, 200, { ok: true, events: list.slice(0, n), armed: watcher.status().armed });
+      }
+      if (p === '/api/events/clear' && req.method === 'POST') { watcher.clearEvents(); return send(res, 200, { ok: true }); }
+      if (p === '/api/events/stream') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+        res.write('retry: 3000\n\n');
+        var onEv = function (e) { res.write('event: event\ndata: ' + JSON.stringify(e) + '\n\n'); };
+        var onUp = function (e) { res.write('event: update\ndata: ' + JSON.stringify(e) + '\n\n'); };
+        var onSt = function (e) { res.write('event: status\ndata: ' + JSON.stringify(e) + '\n\n'); };
+        watcher.on('event', onEv); watcher.on('event-update', onUp); watcher.on('status', onSt);
+        var hb = setInterval(function () { res.write(': hb\n\n'); }, 25000);
+        req.on('close', function () { clearInterval(hb); watcher.removeListener('event', onEv); watcher.removeListener('event-update', onUp); watcher.removeListener('status', onSt); });
+        return;
+      }
+      if (p === '/api/events/clip' || p === '/api/events/snapshot') {
+        var f = watcher.file(q.id, p === '/api/events/clip' ? '.mp4' : '.jpg');
+        if (!f) return send(res, 404, { ok: false, error: 'not found' });
+        return serveFile(req, res, f);
+      }
+      return send(res, 404, { ok: false, error: 'not found' });
+    }
 
     function route(dev) {
       if (p === '/api/p2plog') {
@@ -279,7 +377,8 @@ function createServer(opts) {
   return new Promise(function (resolve, reject) {
     server.once('error', reject);
     server.listen(opts.port || 0, opts.host || '127.0.0.1', function () {
-      resolve({ server: server, port: server.address().port });
+      if (watcher) watcher.start(); // only once the port is ours (a failed listen is retried)
+      resolve({ server: server, port: server.address().port, watcher: watcher });
     });
   });
 }

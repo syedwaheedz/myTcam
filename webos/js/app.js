@@ -1,11 +1,12 @@
-/* myTcam webOS app: recorders, live grid, full-screen live with PTZ, playback. */
+/* myTcam app (webOS, Android phone / TV, browser): recorders, live grid, full-screen live with PTZ,
+   playback, alerts with clips, rules. */
 (function () {
   'use strict';
 
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = Nav.KEY;
-  var VERSION = '1.3.2';
+  var VERSION = '1.7.0';
 
   // ---------------- storage ----------------
   var store = {
@@ -18,7 +19,7 @@
   var wideScreen = window.innerWidth / window.innerHeight > 2;
   var settings = Object.assign({ gridMode: 'snapshot', snapInterval: 2, fullStream: 'main', bridgeUrl: '', layout: wideScreen ? 8 : 4 }, store.get('settings', {}));
   if (!LAYOUTS[settings.layout]) settings.layout = 4;
-  function saveDevices() { store.set('devices', devices); }
+  function saveDevices() { store.set('devices', devices); syncWatchSoon(); }
   function saveSettings() { store.set('settings', settings); }
 
   // ---------------- bridge ----------------
@@ -33,6 +34,7 @@
     bridgePromise = Luna.findBridge(settings.bridgeUrl).then(function (b) {
       bridge = b; bridgeError = null; tokens = {};
       $('#about-text').textContent = 'myTcam ' + VERSION + ' · bridge ' + b.version + ' (' + b.via + ': ' + b.base + ')';
+      onBridgeReady();
       return b;
     }, function (e) {
       bridgeError = e.message || String(e);
@@ -88,13 +90,31 @@
   function back() {
     var cur = stack[stack.length - 1];
     if (cur && screens[cur.name].back && screens[cur.name].back() === true) return;
-    if (stack.length <= 1) { Luna.exitApp(); return; }
+    if (stack.length <= 1) {
+      if (cur && cur.name !== 'home') { goTab('home'); return; }
+      Luna.exitApp(); return;
+    }
     if (screens[cur.name].leave) screens[cur.name].leave();
     stack.pop();
     activate(true);
   }
+  // Top-level sections (side rail on wide screens, bottom tabs on phones).
+  function goTab(name) {
+    var cur = stack[stack.length - 1];
+    if (cur && cur.name === name && stack.length === 1) { Nav.first(); return; }
+    if (cur && screens[cur.name].leave) screens[cur.name].leave();
+    stack = [{ name: name, params: {} }];
+    activate();
+  }
+  $$('[data-tab]').forEach(function (b) {
+    b.addEventListener('click', function () { goTab(b.getAttribute('data-tab')); });
+  });
+  var IMMERSIVE = { player: 1, clip: 1 };
   function activate(returning) {
     var top = stack[stack.length - 1];
+    document.body.classList.toggle('immersive', !!IMMERSIVE[top.name]);
+    var root = stack[0].name;
+    $$('[data-tab]').forEach(function (b) { b.classList.toggle('selected', b.getAttribute('data-tab') === root); });
     $$('.screen').forEach(function (s) { s.classList.remove('active'); });
     var el = $('#screen-' + top.name);
     el.classList.add('active');
@@ -168,7 +188,7 @@
       if (c && c.getAttribute('data-dev')) top.params.lastFocus = c.getAttribute('data-dev');
     }
   });
-  $('#btn-settings').addEventListener('click', function () { show('settings'); });
+  $('#btn-settings').addEventListener('click', function () { goTab('settings'); });
 
   // ---------------- Add / edit device ----------------
   var form = $('#device-form');
@@ -400,8 +420,10 @@
     render: function (returning) {
       stopGrid();
       var dev = this.dev, p = this.p;
-      var layout = settings.layout || 4;
       var chans = dev.channels || [];
+      // Phones held upright show every camera in a scrolling two-column list instead of pages.
+      var upright = window.matchMedia && window.matchMedia('(max-aspect-ratio: 1/1), (max-width: 760px)').matches;
+      var layout = upright ? Math.max(1, Math.min(32, chans.length)) : (settings.layout || 4);
       var pages = Math.max(1, Math.ceil(chans.length / layout));
       if (p.page >= pages) p.page = 0;
       var shape = LAYOUTS[layout] || [2, 2];
@@ -410,7 +432,16 @@
       grid.style.gridTemplateRows = 'repeat(' + shape[1] + ', 1fr)';
       $('#grid-title').textContent = dev.name || dev.host;
       $('#grid-pager').textContent = pages > 1 ? 'Page ' + (p.page + 1) + ' / ' + pages : '';
-      $$('[data-layout]').forEach(function (b) { b.classList.toggle('selected', +b.getAttribute('data-layout') === layout); });
+      // Re-lay out the camera grid when a phone or tablet is rotated.
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      var top = stack[stack.length - 1];
+      if (top && top.name === 'grid' && screens.grid.dev) screens.grid.render(true);
+    }, 300);
+  });
+  $$('[data-layout]').forEach(function (b) { b.classList.toggle('selected', +b.getAttribute('data-layout') === layout); });
       var slice = chans.slice(p.page * layout, p.page * layout + layout);
       var isP2P = dev.mode === 'p2p';
       // Channels the recorder has no camera on: once learned, don't auto-load them again. A tap re-probes.
@@ -800,6 +831,337 @@
         setTimeout(back, 800);
       }, function (e) { st.textContent = 'Bridge not reachable: ' + e.message; st.className = 'status err'; });
     } else { toast('Settings saved'); back(); }
+  });
+
+
+  // ---------------- Alerts plumbing ----------------
+  var watchStatus = null;
+  var unseen = 0;
+  var lastSynced = '';
+  var syncTimer = null;
+  var events = null;          // EventSource
+  var alertsOnly = store.get('alertsOnly', false);
+
+  function syncWatchSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncWatch, 800); }
+  // The bridge keeps watching the recorders saved here, even when no screen is open.
+  function syncWatch() {
+    if (!bridge) return;
+    var list = devices.map(function (d) {
+      return { id: d.id, name: d.name || d.host || d.serial, channels: d.channels || [], mode: d.mode === 'p2p' ? 'p2p' : 'ip',
+        serial: d.serial, cloud: d.cloud || 'auto', cloudServer: d.cloudServer || '', host: d.host, httpPort: d.httpPort, rtspPort: d.rtspPort, user: d.user, pass: d.pass };
+    });
+    var body = JSON.stringify({ recorders: list });
+    if (body === lastSynced) return;
+    api('/api/watch/recorders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }).then(function (j) {
+      lastSynced = body; watchStatus = j.status; renderArmed();
+    }).catch(function () { /* alerts unavailable on this bridge */ });
+  }
+
+  function refreshWatch() {
+    if (!bridge) return Promise.resolve(null);
+    return api('/api/watch').then(function (j) { watchStatus = j.status; renderArmed(); return j.status; }, function () { renderArmed(); return null; });
+  }
+
+  function renderArmed() {
+    var pill = $('#armed-pill');
+    if (!pill) return;
+    if (!watchStatus) { pill.textContent = 'Alerts off'; pill.className = 'armed-pill'; return; }
+    var r = watchStatus.rules;
+    var on = watchStatus.armed;
+    pill.textContent = r.armed === 'off' || !r.enabled ? 'Alerts off' : on ? 'Armed' : 'Armed ' + r.from;
+    pill.className = 'armed-pill' + (on ? ' on' : '');
+  }
+
+  function onBridgeReady() {
+    lastSynced = '';
+    // Tell the bridge this device's time zone, so "10 PM to 7 AM" means local time.
+    api('/api/watch/rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tzOffsetMin: -new Date().getTimezoneOffset() }) })
+      .catch(function () {}).then(function () { syncWatch(); refreshWatch(); });
+    openEventStream();
+  }
+  setInterval(function () { if (bridge) refreshWatch(); }, 60000);
+
+  function openEventStream() {
+    if (events || !bridge || !window.EventSource) return;
+    events = new EventSource(bridge.base + '/api/events/stream');
+    events.addEventListener('event', function (e) {
+      var ev; try { ev = JSON.parse(e.data); } catch (x) { return; }
+      var top = stack[stack.length - 1];
+      if (top && top.name === 'alerts') screens.alerts.add(ev);
+      if (ev.alert) {
+        if (!top || top.name !== 'alerts') { unseen++; renderBadge(); }
+        banner(ev);
+      }
+    });
+    events.addEventListener('update', function (e) {
+      var ev; try { ev = JSON.parse(e.data); } catch (x) { return; }
+      var top = stack[stack.length - 1];
+      if (top && top.name === 'alerts') screens.alerts.update(ev);
+    });
+    events.addEventListener('status', function () { refreshWatch(); });
+  }
+
+  function renderBadge() {
+    var b = $('#alert-badge');
+    b.textContent = unseen > 99 ? '99+' : unseen ? String(unseen) : '';
+    b.classList.toggle('show', unseen > 0);
+  }
+
+  function evTime(iso) {
+    var d = new Date(iso);
+    var h = d.getHours(), m = d.getMinutes();
+    return (h % 12 || 12) + ':' + pad(m) + ' ' + (h >= 12 ? 'PM' : 'AM');
+  }
+  function evDay(iso) {
+    var d = new Date(iso), t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
+    if (ymd(d) === ymd(t)) return 'Today';
+    if (ymd(d) === ymd(y)) return 'Yesterday';
+    return d.toDateString().slice(0, 10);
+  }
+
+  var bannerTimer = null, bannerEv = null;
+  function beep() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ctx = beep.ctx || (beep.ctx = new Ctx());
+      [0, 0.22].forEach(function (t) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+        g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.18);
+        o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.2);
+      });
+    } catch (e) { /* no sound */ }
+  }
+  function banner(ev) {
+    bannerEv = ev;
+    $('#ab-title').textContent = (ev.test ? 'Test: ' : '') + ev.label;
+    $('#ab-sub').textContent = ev.camera + (ev.recorder ? ' · ' + ev.recorder : '') + ' · ' + evTime(ev.at);
+    $('#alert-banner').classList.add('show');
+    beep();
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(function () { $('#alert-banner').classList.remove('show'); }, 15000);
+  }
+  $('#ab-close').addEventListener('click', function () { $('#alert-banner').classList.remove('show'); });
+  $('#ab-view').addEventListener('click', function () {
+    $('#alert-banner').classList.remove('show');
+    goTab('alerts');
+  });
+
+  // ---------------- Alerts screen ----------------
+  function evRow(ev) {
+    var thumb = ev.snapshot
+      ? '<img alt="" src="' + bridge.base + '/api/events/snapshot?id=' + esc(ev.id) + '">'
+      : '<span class="ev-icon' + (ev.alert ? ' hot' : '') + '"></span>';
+    var tags = [];
+    if (ev.test) tags.push('<i class="tag">Test</i>');
+    if (ev.alert) tags.push('<i class="tag hot">Alert</i>');
+    if (ev.cooledDown) tags.push('<i class="tag">Repeat</i>');
+    if (ev.clip) tags.push('<i class="tag ok">▶ Clip</i>');
+    else if (ev.alert && Date.now() - new Date(ev.at).getTime() < 60000 && !(ev.errors || []).some(function (x) { return /^clip/.test(x); })) tags.push('<i class="tag">Saving clip…</i>');
+    (ev.sent || []).forEach(function (x) { if (x === 'telegram' || x === 'whatsapp') tags.push('<i class="tag ok">Sent: ' + (x === 'telegram' ? 'Telegram' : 'WhatsApp') + '</i>'); });
+    if (ev.errors && ev.errors.length) tags.push('<i class="tag err" title="' + esc(ev.errors.join('; ')) + '">Not sent</i>');
+    return '<button class="ev' + (ev.alert ? ' alert' : '') + '" data-focus data-ev="' + esc(ev.id) + '">' +
+      '<span class="ev-thumb">' + thumb + '</span>' +
+      '<span class="ev-main"><span class="ev-title">' + esc(ev.label) + '</span>' +
+      '<span class="ev-sub">' + esc(ev.camera) + (ev.recorder ? ' · ' + esc(ev.recorder) : '') + '</span>' +
+      '<span class="ev-tags">' + tags.join('') + '</span></span>' +
+      '<span class="ev-time">' + evTime(ev.at) + '</span></button>';
+  }
+
+  register('alerts', {
+    enter: function () {
+      var self = this;
+      unseen = 0; renderBadge();
+      $('#btn-filter-alerts').classList.toggle('selected', alertsOnly);
+      var list = $('#event-list');
+      this.byId = {};
+      var ready = bridge ? Promise.resolve() : connectBridge();
+      list.innerHTML = '<div class="muted">Loading…</div>';
+      ready.then(function () {
+        refreshWatch().then(function () { self.renderStatus(); });
+        return api('/api/events?limit=200' + (alertsOnly ? '&alerts=1' : ''));
+      }).then(function (j) {
+        self.events = j.events;
+        self.render();
+      }).catch(function (e) {
+        list.innerHTML = '<div class="empty-state"><b>Alerts are not available</b><span>' + esc(e.message) + '</span></div>';
+        Nav.first();
+      });
+    },
+    renderStatus: function () {
+      var box = $('#watch-status');
+      if (!watchStatus) { box.innerHTML = ''; return; }
+      var r = watchStatus.rules;
+      var when = r.armed === 'off' ? 'Alerts are off. Events are still listed.' : r.armed === 'always' ? 'Armed all the time.' : 'Armed from ' + esc(r.from) + ' to ' + esc(r.to) + (watchStatus.armed ? ' (armed now).' : ' (not armed now).');
+      var recs = watchStatus.recorders.map(function (x) {
+        var cls = x.state === 'listening' ? 'ok' : x.state === 'connecting' || x.state === 'reconnecting' ? '' : 'err';
+        var word = { listening: 'Listening', connecting: 'Connecting…', reconnecting: 'Reconnecting…', limited: 'No alarms over InstaOn', error: 'Not connected', stopped: 'Stopped' }[x.state] || x.state;
+        return '<span class="rec-state ' + cls + '" title="' + esc(x.detail) + '">' + esc(x.name) + ': ' + word + '</span>';
+      }).join('');
+      box.innerHTML = '<span>' + when + '</span>' + recs;
+    },
+    render: function () {
+      var list = $('#event-list'), self = this;
+      var evs = (this.events || []).filter(function (e) { return !alertsOnly || e.alert; });
+      if (!evs.length) {
+        list.innerHTML = '<div class="empty-state"><b>No events yet</b><span>Events appear here when a camera detects something. Press <b>Send test alert</b> to try the whole path now.</span></div>';
+        Nav.first('#btn-alerts-test');
+        return;
+      }
+      var html = '', day = '';
+      evs.forEach(function (ev) {
+        var d = evDay(ev.at);
+        if (d !== day) { day = d; html += '<div class="ev-day">' + esc(d) + '</div>'; }
+        html += evRow(ev);
+        self.byId[ev.id] = ev;
+      });
+      list.innerHTML = html;
+      $$('[data-ev]', list).forEach(function (b) { self.bindRow(b); });
+      Nav.first('[data-ev]');
+    },
+    bindRow: function (b) {
+      var self = this;
+      b.addEventListener('click', function () {
+        var ev = self.byId[b.getAttribute('data-ev')];
+        if (!ev) return;
+        if (ev.clip) show('clip', { ev: ev });
+        else if (findDevice(ev.recorderId)) show('player', { id: ev.recorderId, ch: ev.channel });
+        else toast('No clip for this event');
+      });
+    },
+    add: function (ev) {
+      if (!this.events) return;
+      this.events.unshift(ev);
+      if (alertsOnly && !ev.alert) return;
+      var cur = Nav.current();
+      this.render();
+      if (cur && cur.id && document.getElementById(cur.id)) Nav.focus(document.getElementById(cur.id));
+    },
+    update: function (ev) {
+      if (!this.events) return;
+      for (var i = 0; i < this.events.length; i++) if (this.events[i].id === ev.id) this.events[i] = ev;
+      this.byId[ev.id] = ev;
+      var row = $('[data-ev="' + ev.id + '"]');
+      if (!row) return;
+      var tmp = document.createElement('div');
+      tmp.innerHTML = evRow(ev);
+      var nr = tmp.firstChild;
+      var wasFocused = row.classList.contains('focused');
+      row.parentNode.replaceChild(nr, row);
+      this.bindRow(nr);
+      if (wasFocused) Nav.focus(nr);
+    }
+  });
+  $('#btn-filter-alerts').addEventListener('click', function () {
+    alertsOnly = !alertsOnly; store.set('alertsOnly', alertsOnly);
+    screens.alerts.enter();
+  });
+  function sendTest() {
+    var d = devices[0];
+    return api('/api/watch/test', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recorderId: d ? d.id : '', channel: d && d.channels && d.channels[0] ? d.channels[0].id : 1 }) })
+      .then(function () { toast('Test alert started: a clip is being saved and sent'); }, function (e) { toast('Test failed: ' + e.message); });
+  }
+  $('#btn-alerts-test').addEventListener('click', sendTest);
+  $('#btn-alerts-clear').addEventListener('click', function () {
+    var btn = this;
+    if (!btn.dataset.confirm) { btn.dataset.confirm = '1'; btn.textContent = 'Press again to clear'; setTimeout(function () { delete btn.dataset.confirm; btn.textContent = 'Clear'; }, 3000); return; }
+    delete btn.dataset.confirm; btn.textContent = 'Clear';
+    api('/api/events/clear', { method: 'POST' }).then(function () { screens.alerts.enter(); });
+  });
+
+  // ---------------- Clip player ----------------
+  register('clip', {
+    enter: function (p) {
+      var ev = p.ev, v = $('#clip-video');
+      this.ev = ev;
+      $('#clip-title').textContent = ev.label + ' · ' + ev.camera;
+      $('#clip-info').textContent = (ev.recorder ? ev.recorder + ' · ' : '') + evDay(ev.at) + ' ' + evTime(ev.at);
+      v.src = bridge.base + '/api/events/clip?id=' + encodeURIComponent(ev.id);
+      v.play().catch(function () {});
+      $('#btn-clip-live').style.display = findDevice(ev.recorderId) ? '' : 'none';
+      Nav.first('#btn-clip-replay');
+    },
+    leave: function () { var v = $('#clip-video'); v.pause(); v.removeAttribute('src'); v.load(); }
+  });
+  $('#btn-clip-replay').addEventListener('click', function () { var v = $('#clip-video'); v.currentTime = 0; v.play().catch(function () {}); });
+  $('#btn-clip-live').addEventListener('click', function () { var ev = screens.clip.ev; show('player', { id: ev.recorderId, ch: ev.channel }, true); });
+
+  // ---------------- Rules screen ----------------
+  var rform = $('#rules-form');
+  var camSel = [];
+  function rulesStatus(msg, cls) { var s = $('#rules-status'); s.textContent = msg; s.className = 'status ' + (cls || ''); }
+  function renderChips() {
+    var html = '';
+    devices.forEach(function (d) {
+      (d.channels || []).forEach(function (c) {
+        var key = d.id + ':' + c.id;
+        html += '<button type="button" class="chip' + (camSel.indexOf(key) >= 0 ? ' selected' : '') + '" data-focus data-cam="' + esc(key) + '">' +
+          esc(c.name || 'CAM ' + c.id) + (devices.length > 1 ? ' <small>' + esc(d.name || '') + '</small>' : '') + '</button>';
+      });
+    });
+    $('#cam-chips').innerHTML = html || '<span class="muted">Add a recorder first.</span>';
+    $('#cam-hint').textContent = camSel.length ? camSel.length + ' selected' : 'all cameras (tap to pick some)';
+    $$('[data-cam]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var k = b.getAttribute('data-cam'), i = camSel.indexOf(k);
+        if (i >= 0) camSel.splice(i, 1); else camSel.push(k);
+        b.classList.toggle('selected', i < 0);
+        $('#cam-hint').textContent = camSel.length ? camSel.length + ' selected' : 'all cameras (tap to pick some)';
+      });
+    });
+  }
+  function syncArmedRow() { rform.setAttribute('data-armed', rform.armed.value); }
+  rform.armed.addEventListener('change', syncArmedRow);
+  register('rules', {
+    enter: function () {
+      rulesStatus('');
+      var ready = bridge ? Promise.resolve() : connectBridge();
+      ready.then(refreshWatch).then(function (st) {
+        if (!st) { rulesStatus('Alerts are not available on this device.', 'err'); return; }
+        var r = st.rules, n = st.notify;
+        rform.armed.value = r.armed; rform.from.value = r.from; rform.to.value = r.to;
+        rform.types.value = r.types; rform.cooldownSec.value = String(r.cooldownSec); rform.clipSeconds.value = String(r.clipSeconds);
+        if (!rform.cooldownSec.value) rform.cooldownSec.value = '120';
+        if (!rform.clipSeconds.value) rform.clipSeconds.value = '10';
+        rform.tgEnabled.value = n.telegram.enabled ? '1' : '0'; rform.tgToken.value = n.telegram.token; rform.tgChat.value = n.telegram.chatId;
+        rform.waEnabled.value = n.whatsapp.enabled ? '1' : '0'; rform.waToken.value = n.whatsapp.token; rform.waPhoneId.value = n.whatsapp.phoneId;
+        rform.waTo.value = n.whatsapp.to; rform.waTemplate.value = n.whatsapp.template; rform.waLang.value = n.whatsapp.lang || 'en';
+        camSel = (r.cameras || []).slice();
+        syncArmedRow();
+        renderChips();
+      }, function (e) { rulesStatus(e.message, 'err'); });
+      syncArmedRow();
+      Nav.first('select[name=armed]');
+    }
+  });
+  function saveRules() {
+    var t = /^(\d{1,2}):(\d{2})$/;
+    var from = rform.from.value.trim(), to = rform.to.value.trim();
+    if (rform.armed.value === 'schedule' && (!t.test(from) || !t.test(to))) { rulesStatus('Write the hours like 22:00 and 07:00', 'err'); return Promise.reject(new Error('bad time')); }
+    var rules = { enabled: true, armed: rform.armed.value, from: from, to: to, types: rform.types.value,
+      cooldownSec: +rform.cooldownSec.value, clipSeconds: +rform.clipSeconds.value, cameras: camSel, tzOffsetMin: -new Date().getTimezoneOffset() };
+    var notify = {
+      telegram: { enabled: rform.tgEnabled.value === '1', token: rform.tgToken.value.trim(), chatId: rform.tgChat.value.trim() },
+      whatsapp: { enabled: rform.waEnabled.value === '1', token: rform.waToken.value.trim(), phoneId: rform.waPhoneId.value.trim(), to: rform.waTo.value, template: rform.waTemplate.value.trim(), lang: rform.waLang.value.trim() || 'en' }
+    };
+    rulesStatus('Saving…');
+    var h = { 'Content-Type': 'application/json' };
+    return api('/api/watch/rules', { method: 'POST', headers: h, body: JSON.stringify(rules) }).then(function () {
+      return api('/api/watch/notify', { method: 'POST', headers: h, body: JSON.stringify(notify) });
+    }).then(function (j) {
+      rform.tgToken.value = j.notify.telegram.token; rform.waToken.value = j.notify.whatsapp.token;
+      rulesStatus('Saved', 'ok');
+      return refreshWatch();
+    }, function (e) { rulesStatus('Could not save: ' + e.message, 'err'); throw e; });
+  }
+  $('#btn-rules-save').addEventListener('click', function () { saveRules().catch(function () {}); });
+  $('#btn-rules-save2').addEventListener('click', function () { saveRules().catch(function () {}); });
+  $('#btn-rules-test').addEventListener('click', function () {
+    saveRules().then(sendTest).then(function () { rulesStatus('Test alert started. Check Telegram / WhatsApp and the Alerts tab in a few seconds.', 'ok'); }).catch(function () {});
   });
 
   // ---------------- start ----------------

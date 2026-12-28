@@ -1,6 +1,6 @@
 # myTcam
 
-A CCTV viewer for **LG webOS smart monitors and TVs**. It does what gCMOB does on a phone, for **CP Plus** and other Dahua-based DVRs, NVRs and IP cameras.
+A CCTV viewer and alert system for **LG webOS monitors and TVs, Android TV boxes and Android phones**. It does what gCMOB does on a phone, for **CP Plus** and other Dahua-based DVRs, NVRs and IP cameras, and adds after-hours alerts with video clips.
 
 gCMOB only exists for Android and iOS. myTcam is a webOS app built from scratch that talks to the recorder over its standard network interfaces.
 
@@ -12,7 +12,9 @@ gCMOB only exists for Android and iOS. myTcam is a webOS app built from scratch 
 | Playback of recordings | ✅ | ✅ search by day, or play by hour |
 | Remote control / Magic Remote | — | ✅ arrows + OK, or point and click |
 | InstaOn: connect by serial number from anywhere | ✅ | 🧪 experimental, see [InstaOn](#instaon-experimental) |
-| Alarm push notifications | ✅ | 🧪 alarm listener only, see [Alarms](#alarms-experimental) |
+| Alerts with a video clip (Telegram, WhatsApp, on-screen) | ✅ push only | ✅ with armed hours and camera rules, see [Alerts](#alerts) |
+| Phone layout (upright and sideways) | ✅ | ✅ |
+| Android TV boxes (remote control) | — | ✅ |
 | Two-way audio | ✅ | ❌ |
 
 ---
@@ -61,25 +63,32 @@ It prints each step: cloud lookup, tunnel, recorder info, a snapshot (saved to `
 
 **Local IP alternative:** if the monitor and recorder are on the same network, "Local IP address" mode is faster and doesn't depend on the cloud. Port forwarding or a VPN also work with that mode.
 
-### Alarms (experimental)
+### Alerts
 
-First step towards after-hours alerts (someone at the shutter at night → a call and a clip on your phone). `tools/alarm-listen.js` subscribes to the recorder's **own** alarms (motion, intrusion, tripwire, person/vehicle detection, video loss, tampering, disk errors) and prints each one as it happens. It only listens: it never calls or messages anyone.
+myTcam listens to the recorder's **own** alarms (motion, people and vehicles on SMD models, line crossing and intrusion on IVS models, video loss, tampering, disk errors). Nothing is sent to an outside AI service.
+
+* **Alerts tab:** every event with camera, time and, for alerts, a short video clip. A banner and a chime show new alerts on any screen.
+* **Rules tab:** armed hours (for example 22:00 to 07:00, in the device's own time zone), which cameras, which kinds of event, one alert per camera every N minutes, clip length.
+* **Telegram (free):** the alert and its clip go to a bot chat or group. Create a bot with @BotFather and paste its token and your chat ID.
+* **WhatsApp (your own Meta app):** a message template with three values, `{{1}}` camera, `{{2}}` what happened, `{{3}}` time, sent to the numbers you list. The clip follows once the person has replied within the last 24 hours (WhatsApp's rule).
+* **Send test alert** runs the whole path (clip, Telegram, WhatsApp) on the first camera, so you can check it right away.
+
+The watcher runs in the myTcam bridge, so alerts work while myTcam is running: keep it open on a device that stays on, such as an Android TV box or an old phone on a charger. Recorders added in the app are handed to the watcher automatically. Switch on detection in the recorder: *Main Menu → Event → Video Detect* (and *IVS / SMD* where available).
+
+Over **InstaOn** the alarm request uses Dahua JSON-RPC (`eventManager.attach`) over the same SDK login live view uses; it is not yet confirmed on a real CP Plus recorder. If the recorder doesn't accept it, the recorder's status in the Alerts tab says so. Clips over InstaOn come from the sub stream through the tunnel.
+
+`tools/alarm-listen.js` prints the recorder's alarms from a terminal (for example Termux on a phone) without the app:
 
 ```bash
-# InstaOn, from anywhere (e.g. Termux on an Android phone)
-node tools/alarm-listen.js <SERIAL> --user admin --pass '<password>' --minutes 15
-
-# Same network as the recorder
-node tools/alarm-listen.js --ip 192.168.1.108 --user admin --pass '<password>'
+node tools/alarm-listen.js <SERIAL> --user admin --pass '<password>' --minutes 15      # InstaOn
+node tools/alarm-listen.js --ip 192.168.1.108 --user admin --pass '<password>'         # same network
 ```
 
-Output looks like `21:47:03  CAM 3 (Shutter)  Motion started`. It writes `alarm-listen.log` (the password is never written); share it if nothing shows up. It logs in once and never retries a rejected password, so it can't lock the recorder's account.
+Alert history and clips are kept in the bridge's data folder (`~/.mytcam`, or `--data` / `MYTCAM_DATA` for `tools/bridge.js`): the last 500 events and 150 clips.
 
-* **Same network:** uses the Dahua HTTP event stream (`eventManager.cgi?action=attach`), which CP Plus firmware supports.
-* **InstaOn:** asks for alarms with Dahua JSON-RPC (`eventManager.attach`) over the same SDK login live view uses. **Not yet confirmed on a real CP Plus recorder.** If the recorder doesn't accept it, the tool keeps listening for 2 minutes and logs every frame the recorder sends, so the right method can be built from a real log.
-* Alarms only fire for what is switched on in the recorder: *Main Menu → Event → Video Detect* (motion) and, on models that have it, *Event → IVS / SMD* (tripwire, intrusion, person/vehicle).
+## Android phone and Android TV
 
-The library is `webos/service/lib/alarms.js`; later steps (an always-on watcher with armed hours, calls and clips, and alerts on the monitor) build on its `alarm` events.
+Install `mytcam-android-<version>.apk` from the latest release. On a phone, allow installing from your browser or file manager when asked. On an Android TV box, copy the APK with a USB stick or an app such as *Send files to TV* and open it with a file manager; myTcam then appears in the TV's app row. The remote's arrows, OK and Back work everywhere. The APK includes 64-bit and 32-bit ARM builds, so it also installs on boxes that run 32-bit Android.
 
 ---
 
@@ -158,6 +167,7 @@ node tools/fake-dvr.js
 node tools/test-pipeline.js     # RTSP → fMP4 for H.264 and H.265, decoded with ffmpeg; CGI APIs
 python3 tools/test-ui.py /tmp/ui 2560x1080   # drives the app with remote keys at a given screen size
 node tools/test-alarms.js       # alarms: parsing, HTTP event stream, InstaOn (starts its own fakes)
+node tools/test-watch.js        # alert watcher: rules, clips, Telegram/WhatsApp, event API (starts its own fakes)
 
 # InstaOn: simulated cloud + recorder (relays to fake-dvr), optional --loss 0.05 --auth --no-direct
 node tools/fake-p2p.js
@@ -190,6 +200,8 @@ webos/                 the webOS app (packaged as com.mytcam.app)
     lib/ws.js          minimal WebSocket server
     lib/server.js      local HTTP + WebSocket bridge
     lib/alarms.js      recorder alarms: HTTP event stream (LAN) and SDK JSON-RPC (InstaOn)
+    lib/watch.js       alert watcher: rules, event history, clips
+    lib/notify.js      Telegram and WhatsApp Cloud API
     lib/p2p/           InstaOn / Dahua P2P: cloud handshake, PTCP tunnel, reconnecting target
 tools/                 bridge runner, fake DVR, tests, IPK builder
 dist/                  prebuilt .ipk
@@ -197,7 +209,8 @@ dist/                  prebuilt .ipk
 
 ### Known limits / next steps
 
-* InstaOn is experimental and unconfirmed against the real CP Plus cloud (see above). Alarms can be listened to (see [Alarms](#alarms-experimental)) but nothing is sent to a phone yet; no two-way audio yet.
+* InstaOn alarms are not yet confirmed on a real CP Plus recorder (see [Alerts](#alerts)). No two-way audio yet.
+* Alerts need myTcam running; on a phone that is closed, nothing is watched.
 * Recorder passwords are stored in the app's local storage on the monitor.
 * Playback plays a whole file or hour from its start; there's no seek bar yet.
 * Tested against a simulated CP Plus/Dahua recorder and desktop Chrome at 16:9, 21:9 and QHD sizes. Real-device testing on the target monitor is the next step.
