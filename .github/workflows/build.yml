@@ -27,6 +27,9 @@ jobs:
       - name: Alarm tests
         run: node tools/test-alarms.js
 
+      - name: Alert watcher tests
+        run: node tools/test-watch.js
+
       - name: Build .ipk
         run: python3 tools/build-ipk.py
 
